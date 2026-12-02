@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  --color-canvas: #f7f8f7;
+  --color-surface: #ffffff;
+  --color-line: #e6e9e7;
+  --color-ink: #0e1a17;
+  --color-ink-muted: #5c6865;
+  --color-ink-subtle: #8a9592;
+  --color-forest: #0b4d3b;
+  --color-petrol: #1d5c63;
+  --color-petrol-soft: #e8f1f0;
+  --color-positive: #0b6b4f;
+  --color-negative: #a23b3b;
+
+  --radius-card: 12px;
+  --shadow-card: 0 1px 2px rgba(14, 26, 23, 0.04);
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  body {
+    @apply bg-canvas text-ink;
+  }
+}
