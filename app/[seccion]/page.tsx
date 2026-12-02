@@ -5,8 +5,6 @@ const SECCIONES = {
   cheques: "Cheques",
   proveedores: "Proveedores",
   compras: "Compras",
-  insumos: "Insumos",
-  productos: "Productos y costos",
   configuracion: "Configuración",
 } as const;
 

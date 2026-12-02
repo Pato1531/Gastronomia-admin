@@ -5,24 +5,44 @@ import { usePathname } from "next/navigation";
 import {
   Boxes,
   LayoutDashboard,
+  LogOut,
   Receipt,
   Settings,
   ShoppingBag,
   Truck,
   UtensilsCrossed,
 } from "lucide-react";
+import { logout } from "@/app/login/actions";
+// Solo tipo: no importa lib/perfil.ts en el cliente porque usa cookies del servidor.
+import type { Rol } from "@/lib/perfil";
 
 const NAV = [
-  { href: "/", label: "Resumen", icon: LayoutDashboard },
-  { href: "/cheques", label: "Cheques", icon: Receipt },
-  { href: "/proveedores", label: "Proveedores", icon: Truck },
-  { href: "/compras", label: "Compras", icon: ShoppingBag },
-  { href: "/insumos", label: "Insumos", icon: Boxes },
-  { href: "/productos", label: "Productos y costos", icon: UtensilsCrossed },
+  { href: "/", label: "Resumen", icon: LayoutDashboard, soloGestion: true },
+  { href: "/cheques", label: "Cheques", icon: Receipt, soloGestion: true },
+  { href: "/proveedores", label: "Proveedores", icon: Truck, soloGestion: false },
+  { href: "/compras", label: "Compras", icon: ShoppingBag, soloGestion: false },
+  { href: "/insumos", label: "Insumos", icon: Boxes, soloGestion: false },
+  { href: "/productos", label: "Productos y costos", icon: UtensilsCrossed, soloGestion: true },
 ];
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({
+  children,
+  rol,
+}: {
+  children: React.ReactNode;
+  rol: Rol | null;
+}) {
   const pathname = usePathname();
+
+  // La pantalla de login no lleva menú.
+  if (pathname === "/login") return <>{children}</>;
+
+  // Mismo criterio que puedeGestionar() en lib/perfil.ts.
+  const gestion = rol === "dueno" || rol === "administrativa";
+  const items = NAV.filter((item) => !item.soloGestion || gestion);
+
+  const estaActivo = (href: string) =>
+    href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 
   return (
     <div className="flex min-h-screen">
@@ -39,23 +59,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <nav className="flex flex-1 flex-col gap-0.5">
-          {NAV.map(({ href, label, icon: Icon }) => {
-            const active = pathname === href;
-            return (
-              <Link
-                key={href}
-                href={href}
-                className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150 ${
-                  active
-                    ? "bg-petrol-soft font-medium text-forest"
-                    : "text-ink-muted hover:bg-canvas hover:text-ink"
-                }`}
-              >
-                <Icon className="size-4" strokeWidth={1.75} />
-                {label}
-              </Link>
-            );
-          })}
+          {items.map(({ href, label, icon: Icon }) => (
+            <Link
+              key={href}
+              href={href}
+              className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150 ${
+                estaActivo(href)
+                  ? "bg-petrol-soft font-medium text-forest"
+                  : "text-ink-muted hover:bg-canvas hover:text-ink"
+              }`}
+            >
+              <Icon className="size-4" strokeWidth={1.75} />
+              {label}
+            </Link>
+          ))}
         </nav>
 
         <Link
@@ -65,27 +82,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Settings className="size-4" strokeWidth={1.75} />
           Configuración
         </Link>
+
+        <form action={logout} className="mt-1">
+          <button
+            type="submit"
+            className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm text-ink-muted transition-colors duration-150 hover:bg-canvas hover:text-ink"
+          >
+            <LogOut className="size-4" strokeWidth={1.75} />
+            Cerrar sesión
+          </button>
+        </form>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Navegación: celular */}
-        <nav className="flex gap-1 overflow-x-auto border-b border-line bg-surface px-4 py-2.5 md:hidden">
-          {NAV.map(({ href, label }) => {
-            const active = pathname === href;
-            return (
-              <Link
-                key={href}
-                href={href}
-                className={`shrink-0 rounded-md px-3 py-1.5 text-sm transition-colors ${
-                  active
-                    ? "bg-petrol-soft font-medium text-forest"
-                    : "text-ink-muted"
-                }`}
-              >
-                {label}
-              </Link>
-            );
-          })}
+        <nav className="flex items-center gap-1 overflow-x-auto border-b border-line bg-surface px-4 py-2.5 md:hidden">
+          {items.map(({ href, label }) => (
+            <Link
+              key={href}
+              href={href}
+              className={`shrink-0 rounded-md px-3 py-1.5 text-sm transition-colors ${
+                estaActivo(href) ? "bg-petrol-soft font-medium text-forest" : "text-ink-muted"
+              }`}
+            >
+              {label}
+            </Link>
+          ))}
+          <form action={logout} className="ml-auto shrink-0">
+            <button type="submit" className="rounded-md px-3 py-1.5 text-sm text-ink-muted">
+              Salir
+            </button>
+          </form>
         </nav>
 
         <main className="mx-auto w-full max-w-6xl px-5 py-8 lg:px-10 lg:py-10">

@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { KpiCard } from "@/components/kpi-card";
 import { PageHeader } from "@/components/page-header";
 import {
@@ -7,8 +8,13 @@ import {
   margenBrutoPct,
   marcas,
 } from "@/lib/mock-data";
+import { getPerfil, puedeGestionar } from "@/lib/perfil";
 
-export default function ResumenPage() {
+export default async function ResumenPage() {
+  // El resumen muestra márgenes de marca: solo dueño y administrativa.
+  const perfil = await getPerfil();
+  if (!puedeGestionar(perfil?.rol)) redirect("/insumos");
+
   const c = consolidado();
 
   return (
