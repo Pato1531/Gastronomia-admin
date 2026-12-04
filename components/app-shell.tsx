@@ -12,6 +12,7 @@ import {
   ShoppingBag,
   Store,
   Truck,
+  Wallet,
   UtensilsCrossed,
 } from "lucide-react";
 import { logout } from "@/app/login/actions";
@@ -32,6 +33,7 @@ const NAV = [
   { href: "/insumos", label: "Insumos", icon: Boxes, soloGestion: false },
   { href: "/productos", label: "Productos y costos", icon: UtensilsCrossed, soloGestion: true },
   { href: "/ventas", label: "Ventas", icon: Store, soloGestion: true },
+  { href: "/cobros", label: "Cobros", icon: Wallet, soloGestion: true },
   { href: "/metricas", label: "Métricas", icon: ChartLine, soloGestion: true },
 ];
 
