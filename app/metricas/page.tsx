@@ -21,16 +21,18 @@ type Fila = {
   ingreso_neto: number | string;
   costo_asignado: number | string | null;
   ganancia: number | string | null;
+  costo_fuente: "compras" | "receta" | null;
 };
 
 type Resumen = {
   clave: string;
   ventas: number;
-  ingresoConCosto: number;
+  ingresoCubierto: number;
   ganancia: number;
   costo: number;
   margen: number | null;
-  filasSinCosto: number;
+  sinCosto: number;
+  estimados: number;
   meses: number;
 };
 
@@ -42,23 +44,27 @@ function etiquetaMes(iso: string) {
   return `${MESES[Number(mes) - 1]} ${anio}`;
 }
 
-/** Suma por grupo. El margen solo usa filas con costo: las demás se cuentan aparte. */
+/**
+ * Suma por grupo. Las ventas siempre suman. El margen usa solo las filas con costo
+ * (compras reales o receta). Las filas sin costo se cuentan aparte.
+ */
 function resumir(filas: Fila[], claveDe: (f: Fila) => string): Resumen[] {
   const grupos = new Map<string, Resumen & { periodos: Set<string> }>();
   for (const f of filas) {
     const clave = claveDe(f);
     const g = grupos.get(clave) ?? {
-      clave, ventas: 0, ingresoConCosto: 0, ganancia: 0, costo: 0,
-      margen: null, filasSinCosto: 0, meses: 0, periodos: new Set<string>(),
+      clave, ventas: 0, ingresoCubierto: 0, ganancia: 0, costo: 0,
+      margen: null, sinCosto: 0, estimados: 0, meses: 0, periodos: new Set<string>(),
     };
     g.ventas += Number(f.ventas_brutas);
     g.periodos.add(f.periodo);
     if (f.costo_asignado === null || f.ganancia === null) {
-      g.filasSinCosto += 1;
+      g.sinCosto += 1;
     } else {
-      g.ingresoConCosto += Number(f.ingreso_neto);
+      g.ingresoCubierto += Number(f.ingreso_neto);
       g.ganancia += Number(f.ganancia);
       g.costo += Number(f.costo_asignado);
+      if (f.costo_fuente === "receta") g.estimados += 1;
     }
     grupos.set(clave, g);
   }
@@ -66,7 +72,7 @@ function resumir(filas: Fila[], claveDe: (f: Fila) => string): Resumen[] {
     .map(({ periodos, ...g }) => ({
       ...g,
       meses: periodos.size,
-      margen: g.ingresoConCosto > 0 ? (g.ganancia / g.ingresoConCosto) * 100 : null,
+      margen: g.ingresoCubierto > 0 ? (g.ganancia / g.ingresoCubierto) * 100 : null,
     }))
     .sort((a, b) => a.clave.localeCompare(b.clave));
 }
@@ -95,24 +101,19 @@ function Tabla({ titulo, columna, filas, consolidado, etiqueta }: {
         </thead>
         <tbody>
           {filas.length === 0 && (
-            <tr>
-              <td colSpan={6} className="px-5 py-8 text-center text-ink-muted">Sin ventas para este filtro.</td>
-            </tr>
+            <tr><td colSpan={6} className="px-5 py-8 text-center text-ink-muted">Sin ventas para este filtro.</td></tr>
           )}
           {filas.map((f) => (
             <tr key={f.clave} className="border-b border-line">
               <td className="px-5 py-3 font-medium">{mostrar(f.clave)}</td>
               <td className="py-3 text-right tabular-nums">{formatNum(f.meses)}</td>
               <td className="py-3 text-right tabular-nums">{formatARS(f.ventas)}</td>
-              <td className="py-3 text-right tabular-nums">{f.filasSinCosto ? "—" : formatARS(f.costo)}</td>
-              <td className={`py-3 text-right tabular-nums ${f.ganancia < 0 ? "text-negative" : ""}`}>
-                {f.filasSinCosto ? "—" : formatARS(f.ganancia)}
-              </td>
+              <td className="py-3 text-right tabular-nums">{formatARS(f.costo)}</td>
+              <td className={`py-3 text-right tabular-nums ${f.ganancia < 0 ? "text-negative" : ""}`}>{formatARS(f.ganancia)}</td>
               <td className="px-5 py-3 text-right tabular-nums">
                 {formatPct(f.margen)}
-                {f.filasSinCosto > 0 && (
-                  <span className="ml-2 text-xs text-negative">{f.filasSinCosto} sin compras</span>
-                )}
+                {f.estimados > 0 && <span className="ml-2 text-xs text-ink-subtle">{f.estimados} estimadas</span>}
+                {f.sinCosto > 0 && <span className="ml-2 text-xs text-negative">{f.sinCosto} sin costo</span>}
               </td>
             </tr>
           ))}
@@ -132,6 +133,62 @@ function Tabla({ titulo, columna, filas, consolidado, etiqueta }: {
   );
 }
 
+/** Ventas facturadas: meses en filas, grupos en columnas. */
+function Matriz({ titulo, filas, columnaDe }: {
+  titulo: string;
+  filas: Fila[];
+  columnaDe: (f: Fila) => string;
+}) {
+  const columnas = [...new Set(filas.map(columnaDe))].sort();
+  const meses = [...new Set(filas.map((f) => f.periodo))].sort();
+  const celda = new Map<string, number>();
+  for (const f of filas) {
+    const k = `${f.periodo}|${columnaDe(f)}`;
+    celda.set(k, (celda.get(k) ?? 0) + Number(f.ventas_brutas));
+  }
+  const totalCol = (c: string) => meses.reduce((s, m) => s + (celda.get(`${m}|${c}`) ?? 0), 0);
+  const totalFila = (m: string) => columnas.reduce((s, c) => s + (celda.get(`${m}|${c}`) ?? 0), 0);
+  const total = columnas.reduce((s, c) => s + totalCol(c), 0);
+
+  return (
+    <section className={`${CARD} mt-6 overflow-x-auto`}>
+      <h2 className="px-5 pt-5 text-sm font-semibold">{titulo}</h2>
+      <table className="mt-3 w-full min-w-[640px] text-sm">
+        <thead>
+          <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
+            <th className="px-5 py-3 font-medium">Mes</th>
+            {columnas.map((c) => <th key={c} className="py-3 text-right font-medium">{c}</th>)}
+            <th className="px-5 py-3 text-right font-medium">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {meses.length === 0 && (
+            <tr><td colSpan={columnas.length + 2} className="px-5 py-8 text-center text-ink-muted">Sin ventas para este filtro.</td></tr>
+          )}
+          {meses.map((m) => (
+            <tr key={m} className="border-b border-line">
+              <td className="px-5 py-3 font-medium">{etiquetaMes(m)}</td>
+              {columnas.map((c) => (
+                <td key={c} className="py-3 text-right tabular-nums">
+                  {celda.get(`${m}|${c}`) ? formatARS(celda.get(`${m}|${c}`)) : "—"}
+                </td>
+              ))}
+              <td className="px-5 py-3 text-right font-semibold tabular-nums">{formatARS(totalFila(m))}</td>
+            </tr>
+          ))}
+          {meses.length > 0 && (
+            <tr className="bg-canvas font-semibold">
+              <td className="px-5 py-3">Total</td>
+              {columnas.map((c) => <td key={c} className="py-3 text-right tabular-nums">{formatARS(totalCol(c))}</td>)}
+              <td className="px-5 py-3 text-right tabular-nums">{formatARS(total)}</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 export default async function MetricasPage({ searchParams }: Props) {
   const { anio, marca = "", canal = "" } = await searchParams;
   const perfil = await getPerfil();
@@ -143,7 +200,7 @@ export default async function MetricasPage({ searchParams }: Props) {
   const supabase = await createClient();
   let consulta = supabase
     .from("v_margen_canal_mensual")
-    .select("periodo, marca_id, marca, empresa, canal_id, canal, ventas_brutas, ingreso_neto, costo_asignado, ganancia")
+    .select("periodo, marca_id, marca, empresa, canal_id, canal, ventas_brutas, ingreso_neto, costo_asignado, ganancia, costo_fuente")
     .gte("periodo", `${anioElegido}-01-01`)
     .lt("periodo", `${anioElegido + 1}-01-01`);
   if (UUID.test(marca)) consulta = consulta.eq("marca_id", marca);
@@ -164,7 +221,9 @@ export default async function MetricasPage({ searchParams }: Props) {
   const porMarca = resumir(filas, (f) => f.marca);
   const porCanal = resumir(filas, (f) => f.canal);
   const porMes = resumir(filas, (f) => f.periodo);
-  const filasSinCosto = filas.filter((f) => f.costo_asignado === null).length;
+
+  const sinCosto = filas.filter((f) => f.costo_asignado === null).length;
+  const estimados = filas.filter((f) => f.costo_fuente === "receta").length;
 
   const anios = [anioActual - 1, anioActual, anioActual + 1];
 
@@ -172,7 +231,7 @@ export default async function MetricasPage({ searchParams }: Props) {
     <>
       <PageHeader
         title="Métricas"
-        description="Margen por empresa, marca y canal, a partir de las ventas facturadas y las compras de insumos de cada mes."
+        description="Ventas y margen por empresa, marca, canal y mes. El costo sale de las compras cargadas o, si faltan, del costo teórico de las recetas."
         conPeriodo={false}
       />
 
@@ -192,10 +251,17 @@ export default async function MetricasPage({ searchParams }: Props) {
       </form>
 
       {error && <div className="mb-6"><Aviso tipo="error">No se pudieron cargar las métricas.</Aviso></div>}
-      {filasSinCosto > 0 && (
+      {estimados > 0 && (
         <div className="mb-6">
           <Aviso tipo="error">
-            {filasSinCosto} filas no tienen compras de insumos cargadas en su mes. Su costo y margen no se calculan hasta que cargues esas compras.
+            {estimados} filas usan costo estimado por receta porque no hay compras de insumos cargadas en ese mes. Son aproximaciones hasta que cargues las compras.
+          </Aviso>
+        </div>
+      )}
+      {sinCosto > 0 && (
+        <div className="mb-6">
+          <Aviso tipo="error">
+            {sinCosto} filas no tienen costo ni por compras ni por receta. No entran en el margen.
           </Aviso>
         </div>
       )}
@@ -204,13 +270,16 @@ export default async function MetricasPage({ searchParams }: Props) {
         <KpiCard label="Venta facturada" value={formatARS(total?.ventas ?? 0)} hint={`Año ${anioElegido}`} />
         <KpiCard
           label="Ganancia"
-          value={total?.filasSinCosto ? "—" : formatARS(total?.ganancia ?? 0)}
+          value={formatARS(total?.ganancia ?? 0)}
           tone={(total?.ganancia ?? 0) < 0 ? "negative" : "positive"}
-          hint="Después de costo, comisión y regalía"
+          hint={total?.estimados ? `Incluye ${total.estimados} filas estimadas` : "Después de costo, comisión y regalía"}
         />
         <KpiCard label="Margen" value={formatPct(total?.margen ?? null)} hint="Sobre ingreso neto, sin IVA" />
         <KpiCard label="Meses con datos" value={formatNum(total?.meses ?? 0)} hint="Algunas marcas empezaron a mitad de año" />
       </section>
+
+      <Matriz titulo="Ventas por mes y empresa" filas={filas} columnaDe={(f) => f.empresa} />
+      <Matriz titulo="Ventas por mes y marca" filas={filas} columnaDe={(f) => f.marca} />
 
       <Tabla titulo="Margen por empresa" columna="Empresa" filas={porEmpresa} consolidado={total ?? null} />
       <Tabla titulo="Margen por marca" columna="Marca" filas={porMarca} consolidado={total ?? null} />
