@@ -16,13 +16,28 @@ export async function getPerfil() {
   return (data as { nombre: string; rol: Rol } | null) ?? null;
 }
 
+/** Email de la sesión y perfil. El perfil puede ser null si el usuario no tiene fila en perfiles. */
+export async function getSesion() {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return null;
+  return { email: user.email ?? "", perfil: await getPerfil() };
+}
+
 export function puedeGestionar(rol: Rol | null | undefined) {
   return rol === "dueno" || rol === "administrativa";
 }
 
+/** Para acciones del servidor: corta si el usuario no tiene perfil. */
+export async function exigirPerfil() {
+  const perfil = await getPerfil();
+  if (!perfil) throw new Error("No autorizado");
+  return perfil;
+}
+
 /** Para acciones del servidor: corta si el usuario no es dueño ni administrativa. */
 export async function exigirGestion() {
-  const perfil = await getPerfil();
-  if (!perfil || !puedeGestionar(perfil.rol)) throw new Error("No autorizado");
+  const perfil = await exigirPerfil();
+  if (!puedeGestionar(perfil.rol)) throw new Error("No autorizado");
   return perfil;
 }

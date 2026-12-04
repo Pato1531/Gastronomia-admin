@@ -1,0 +1,169 @@
+import Link from "next/link";
+import { KpiCard } from "@/components/kpi-card";
+import { PageHeader } from "@/components/page-header";
+import { Aviso, BTN, BTN_GHOST, CARD, INPUT } from "@/components/ui";
+import { formatARS } from "@/lib/format";
+import { getPerfil, puedeGestionar } from "@/lib/perfil";
+import { createClient } from "@/lib/supabase/server";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ESTADOS: Record<string, string> = { pendiente: "Pendiente", parcial: "Pago parcial", pagada: "Pagada" };
+const TONO: Record<string, string> = {
+  pendiente: "bg-canvas text-ink-muted",
+  parcial: "bg-petrol-soft text-forest",
+  pagada: "bg-positive/10 text-positive",
+};
+
+type Props = {
+  searchParams: Promise<{ mes?: string; anio?: string; marca?: string; estado?: string; ok?: string; error?: string }>;
+};
+
+type Compra = {
+  id: string;
+  fecha: string;
+  numero_factura: string | null;
+  total?: number | string;
+  estado?: string;
+  marcas: { nombre: string } | null;
+  proveedores: { nombre: string } | null;
+};
+
+function hoyBA(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date());
+}
+
+function fechaCorta(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y}`;
+}
+
+export default async function ComprasPage({ searchParams }: Props) {
+  const sp = await searchParams;
+  const perfil = await getPerfil();
+  const gestion = puedeGestionar(perfil?.rol);
+
+  const hoy = hoyBA();
+  const mes = /^(1[0-2]|[1-9])$/.test(sp.mes ?? "") ? Number(sp.mes) : Number(hoy.slice(5, 7));
+  const anio = /^\d{4}$/.test(sp.anio ?? "") ? Number(sp.anio) : Number(hoy.slice(0, 4));
+  const desde = `${anio}-${String(mes).padStart(2, "0")}-01`;
+  const hasta = mes === 12 ? `${anio + 1}-01-01` : `${anio}-${String(mes + 1).padStart(2, "0")}-01`;
+  const marca = UUID.test(sp.marca ?? "") ? (sp.marca as string) : "";
+  const estado = gestion && sp.estado && ESTADOS[sp.estado] ? sp.estado : "";
+
+  // El empleado ve la lista sin montos ni estado de pago.
+  const columnas = gestion
+    ? "id, fecha, numero_factura, total, estado, marcas(nombre), proveedores(nombre)"
+    : "id, fecha, numero_factura, marcas(nombre), proveedores(nombre)";
+
+  const supabase = await createClient();
+  let consulta = supabase.from("compras").select(columnas).gte("fecha", desde).lt("fecha", hasta).order("fecha", { ascending: false });
+  if (marca) consulta = consulta.eq("marca_id", marca);
+  if (estado) consulta = consulta.eq("estado", estado);
+
+  const [{ data: comprasData, error: errorLectura }, { data: marcasData }, { data: pendientesData }] = await Promise.all([
+    consulta,
+    supabase.from("marcas").select("id, nombre").eq("activa", true).order("nombre"),
+    gestion
+      ? supabase.from("compras").select("total").in("estado", ["pendiente", "parcial"])
+      : Promise.resolve({ data: [] as Array<{ total: number | string }> }),
+  ]);
+
+  const lista = (comprasData ?? []) as unknown as Compra[];
+  const marcas = (marcasData ?? []) as Array<{ id: string; nombre: string }>;
+  const pendientes = (pendientesData ?? []) as Array<{ total: number | string }>;
+  const totalPeriodo = lista.reduce((s, c) => s + Number(c.total ?? 0), 0);
+  const montoPendiente = pendientes.reduce((s, c) => s + Number(c.total ?? 0), 0);
+  const colSpan = gestion ? 6 : 4;
+
+  return (
+    <>
+      <PageHeader
+        title="Compras"
+        description="Compras a proveedores por marca. Cargar una compra no cambia el costo de los insumos."
+      />
+
+      {sp.error && <div className="mb-6"><Aviso tipo="error">{sp.error}</Aviso></div>}
+      {sp.ok === "1" && <div className="mb-6"><Aviso tipo="ok">Compra guardada.</Aviso></div>}
+      {errorLectura && <div className="mb-6"><Aviso tipo="error">No se pudieron cargar las compras.</Aviso></div>}
+
+      {gestion && (
+        <section className="mb-6 grid gap-4 sm:grid-cols-2">
+          <KpiCard label="Compras del período" value={formatARS(totalPeriodo)} hint={`${lista.length} compra(s)`} />
+          <KpiCard
+            label="Pendientes de pago"
+            value={formatARS(montoPendiente)}
+            hint={`${pendientes.length} compra(s), todos los períodos`}
+            tone={pendientes.length > 0 ? "negative" : "default"}
+          />
+        </section>
+      )}
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <form className="flex flex-wrap items-center gap-2">
+          <input type="hidden" name="mes" value={String(mes)} />
+          <input type="hidden" name="anio" value={String(anio)} />
+          <select name="marca" defaultValue={marca} aria-label="Marca" className={INPUT}>
+            <option value="">Todas las marcas</option>
+            {marcas.map((m) => (
+              <option key={m.id} value={m.id}>{m.nombre}</option>
+            ))}
+          </select>
+          {gestion && (
+            <select name="estado" defaultValue={estado} aria-label="Estado de pago" className={INPUT}>
+              <option value="">Todos los estados</option>
+              {Object.entries(ESTADOS).map(([v, n]) => (
+                <option key={v} value={v}>{n}</option>
+              ))}
+            </select>
+          )}
+          <button type="submit" className={BTN_GHOST}>Filtrar</button>
+        </form>
+        <Link href="/compras/nueva" className={BTN}>Nueva compra</Link>
+      </div>
+
+      <div className={`${CARD} overflow-x-auto`}>
+        <table className="w-full min-w-[640px] text-sm">
+          <thead>
+            <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
+              <th className="px-5 py-3 font-medium">Fecha</th>
+              <th className="py-3 font-medium">Proveedor</th>
+              <th className="py-3 font-medium">Marca</th>
+              <th className="py-3 font-medium">Factura</th>
+              {gestion && <th className="py-3 text-right font-medium">Total</th>}
+              {gestion && <th className="py-3 font-medium">Pago</th>}
+              <th className="px-5 py-3 text-right font-medium">Ver</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lista.length === 0 && (
+              <tr>
+                <td colSpan={colSpan} className="px-5 py-10 text-center text-ink-muted">
+                  No hay compras para este período.
+                </td>
+              </tr>
+            )}
+            {lista.map((c) => (
+              <tr key={c.id} className="border-b border-line last:border-0">
+                <td className="px-5 py-3 tabular-nums">{fechaCorta(c.fecha)}</td>
+                <td className="py-3 font-medium">{c.proveedores?.nombre ?? "—"}</td>
+                <td className="py-3 text-ink-muted">{c.marcas?.nombre ?? "—"}</td>
+                <td className="py-3 text-ink-muted">{c.numero_factura ?? "Sin factura"}</td>
+                {gestion && <td className="py-3 text-right font-medium tabular-nums">{formatARS(c.total)}</td>}
+                {gestion && (
+                  <td className="py-3">
+                    <span className={`rounded px-2 py-0.5 text-xs font-medium ${TONO[c.estado ?? ""] ?? ""}`}>
+                      {ESTADOS[c.estado ?? ""] ?? c.estado}
+                    </span>
+                  </td>
+                )}
+                <td className="px-5 py-3 text-right">
+                  <Link href={`/compras/${c.id}`} className="text-sm font-medium text-petrol hover:underline">Abrir</Link>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}

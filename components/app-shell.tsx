@@ -16,6 +16,12 @@ import { logout } from "@/app/login/actions";
 // Solo tipo: no importa lib/perfil.ts en el cliente porque usa cookies del servidor.
 import type { Rol } from "@/lib/perfil";
 
+const ROL_LABEL: Record<Rol, string> = {
+  dueno: "Dueño",
+  administrativa: "Administrativa",
+  empleado: "Empleado",
+};
+
 const NAV = [
   { href: "/", label: "Resumen", icon: LayoutDashboard, soloGestion: true },
   { href: "/cheques", label: "Cheques", icon: Receipt, soloGestion: true },
@@ -28,9 +34,11 @@ const NAV = [
 export function AppShell({
   children,
   rol,
+  email,
 }: {
   children: React.ReactNode;
   rol: Rol | null;
+  email: string | null;
 }) {
   const pathname = usePathname();
 
@@ -82,6 +90,13 @@ export function AppShell({
           <Settings className="size-4" strokeWidth={1.75} />
           Configuración
         </Link>
+
+        <div className="mb-3 rounded-md bg-canvas px-3 py-2 text-xs">
+          <p className="truncate font-medium text-ink">{email ?? "Sin sesión"}</p>
+          <p className={rol ? "text-ink-muted" : "font-medium text-negative"}>
+            {rol ? ROL_LABEL[rol] : "Sin perfil asignado. Avisá al dueño."}
+          </p>
+        </div>
 
         <form action={logout} className="mt-1">
           <button

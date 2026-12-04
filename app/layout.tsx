@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { AppShell } from "@/components/app-shell";
-import { getPerfil } from "@/lib/perfil";
+import { getSesion } from "@/lib/perfil";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -20,12 +20,12 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const perfil = await getPerfil();
+  const sesion = await getSesion();
 
   return (
     <html lang="es" className={inter.variable}>
       <body className="font-sans">
-        <AppShell rol={perfil?.rol ?? null}>{children}</AppShell>
+        <AppShell rol={sesion?.perfil?.rol ?? null} email={sesion?.email ?? null}>{children}</AppShell>
       </body>
     </html>
   );

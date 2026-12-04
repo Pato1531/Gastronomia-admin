@@ -1,0 +1,135 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { PageHeader } from "@/components/page-header";
+import { Aviso, BTN, CARD, INPUT } from "@/components/ui";
+import { formatARS, formatNum } from "@/lib/format";
+import { getPerfil, puedeGestionar } from "@/lib/perfil";
+import { createClient } from "@/lib/supabase/server";
+import { cambiarEstadoCompra } from "../actions";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ESTADOS: Record<string, string> = { pendiente: "Pendiente", parcial: "Pago parcial", pagada: "Pagada" };
+
+type Props = {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ ok?: string; error?: string }>;
+};
+
+type Compra = {
+  id: string;
+  fecha: string;
+  numero_factura: string | null;
+  notas: string | null;
+  total?: number | string;
+  estado?: string;
+  marcas: { nombre: string } | null;
+  proveedores: { nombre: string } | null;
+};
+
+type Linea = {
+  id: string;
+  cantidad: number | string;
+  precio_unitario?: number | string;
+  subtotal?: number | string;
+  insumos: { nombre: string; unidad: string } | null;
+};
+
+export default async function CompraPage({ params, searchParams }: Props) {
+  const { id } = await params;
+  const { ok, error } = await searchParams;
+  if (!UUID.test(id)) notFound();
+
+  const perfil = await getPerfil();
+  const gestion = puedeGestionar(perfil?.rol);
+
+  const supabase = await createClient();
+  const [{ data: compraData }, { data: itemsData }] = await Promise.all([
+    supabase
+      .from("compras")
+      .select(gestion
+        ? "id, fecha, numero_factura, notas, total, estado, marcas(nombre), proveedores(nombre)"
+        : "id, fecha, numero_factura, notas, marcas(nombre), proveedores(nombre)")
+      .eq("id", id)
+      .maybeSingle(),
+    supabase
+      .from("compra_items")
+      .select(gestion
+        ? "id, cantidad, precio_unitario, subtotal, insumos(nombre, unidad)"
+        : "id, cantidad, insumos(nombre, unidad)")
+      .eq("compra_id", id),
+  ]);
+
+  if (!compraData) notFound();
+  const c = compraData as unknown as Compra;
+  const lineas = (itemsData ?? []) as unknown as Linea[];
+
+  return (
+    <>
+      <div className="mb-4">
+        <Link href="/compras" className="text-sm text-ink-muted hover:text-ink">← Compras</Link>
+      </div>
+      <PageHeader
+        title={c.proveedores?.nombre ?? "Compra"}
+        description={`${c.marcas?.nombre ?? "Sin marca"} · ${c.fecha.split("-").reverse().join("/")}`}
+        conPeriodo={false}
+      />
+
+      {error && <div className="mb-6"><Aviso tipo="error">{error}</Aviso></div>}
+      {ok === "1" && <div className="mb-6"><Aviso tipo="ok">Cambios guardados.</Aviso></div>}
+
+      <section className={`${CARD} mb-8 overflow-x-auto`}>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
+          <div className="text-sm">
+            <p>Factura: <span className="font-medium">{c.numero_factura ?? "Sin factura"}</span></p>
+            {c.notas && <p className="mt-1 text-ink-muted">{c.notas}</p>}
+          </div>
+          {gestion && c.total !== undefined && (
+            <div className="text-right">
+              <p className="text-xs text-ink-subtle">Total</p>
+              <p className="text-xl font-semibold tabular-nums">{formatARS(c.total)}</p>
+              <p className="text-xs text-ink-muted">{ESTADOS[c.estado ?? ""] ?? c.estado}</p>
+            </div>
+          )}
+        </div>
+        <table className="w-full min-w-[520px] text-sm">
+          <thead>
+            <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
+              <th className="px-5 py-3 font-medium">Insumo</th>
+              <th className="py-3 text-right font-medium">Cantidad</th>
+              {gestion && <th className="py-3 text-right font-medium">Precio unitario</th>}
+              {gestion && <th className="px-5 py-3 text-right font-medium">Subtotal</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {lineas.map((l) => (
+              <tr key={l.id} className="border-b border-line last:border-0">
+                <td className="px-5 py-3">
+                  <span className="font-medium">{l.insumos?.nombre ?? "—"}</span>
+                  <span className="ml-2 text-xs text-ink-subtle">{l.insumos?.unidad}</span>
+                </td>
+                <td className="py-3 text-right tabular-nums">{formatNum(l.cantidad)}</td>
+                {gestion && <td className="py-3 text-right tabular-nums">{formatARS(l.precio_unitario)}</td>}
+                {gestion && <td className="px-5 py-3 text-right tabular-nums">{formatARS(l.subtotal)}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      {gestion && (
+        <section className={`${CARD} p-6`}>
+          <h2 className="text-sm font-semibold">Estado de pago</h2>
+          <form action={cambiarEstadoCompra} className="mt-4 flex flex-wrap items-center gap-2">
+            <input type="hidden" name="id" value={c.id} />
+            <select name="estado" defaultValue={c.estado} aria-label="Estado de pago" className={INPUT}>
+              {Object.entries(ESTADOS).map(([v, n]) => (
+                <option key={v} value={v}>{n}</option>
+              ))}
+            </select>
+            <button type="submit" className={BTN}>Guardar estado</button>
+          </form>
+        </section>
+      )}
+    </>
+  );
+}
