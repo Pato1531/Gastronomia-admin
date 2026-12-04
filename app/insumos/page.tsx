@@ -40,7 +40,27 @@ export default async function InsumosPage({ searchParams }: Props) {
 
   const { data, error: errorLectura } = await consulta;
   const filas = (data ?? []) as unknown as Fila[];
-  const costoDe = (f: Fila) => Number(f.costo_unitario ?? 0);
+
+  // Costo vigente: precio de la última compra. Si nunca se compró, el costo manual.
+  const vigentes = new Map<string, { costo: number | string | null; ultimaCompra: string | null }>();
+  if (gestion && filas.length > 0) {
+    const { data: vig } = await supabase
+      .from("v_insumo_costo_vigente")
+      .select("insumo_id, costo_unitario, ultima_compra")
+      .in("insumo_id", filas.map((f) => f.id));
+    for (const v of (vig ?? []) as Array<{ insumo_id: string; costo_unitario: number | string | null; ultima_compra: string | null }>) {
+      vigentes.set(v.insumo_id, { costo: v.costo_unitario, ultimaCompra: v.ultima_compra });
+    }
+  }
+
+  const costoDe = (f: Fila) => Number(vigentes.get(f.id)?.costo ?? 0);
+  const manualDe = (f: Fila) => Number(f.costo_unitario ?? 0);
+  const origenDe = (f: Fila) => {
+    const fecha = vigentes.get(f.id)?.ultimaCompra;
+    if (!fecha) return "Costo manual";
+    const [anio, mes, dia] = fecha.split("-");
+    return `Compra ${dia}/${mes}/${anio}`;
+  };
   const sinPrecio = filas.filter((f) => gestion && costoDe(f) === 0).length;
   const colSpan = gestion ? 5 : 3;
 
@@ -48,7 +68,7 @@ export default async function InsumosPage({ searchParams }: Props) {
     <>
       <PageHeader
         title="Insumos"
-        description="Ingredientes y packaging por grupo. Al cambiar un costo, se actualiza el costo de todos los productos que lo usan."
+        description="El costo vigente es el de la última compra. Si el insumo nunca se compró, se usa el costo manual. Los cambios se reflejan en los productos que lo usan."
         conPeriodo={false}
       />
 
@@ -86,7 +106,7 @@ export default async function InsumosPage({ searchParams }: Props) {
               <th className="px-5 py-3 font-medium">Insumo</th>
               <th className="py-3 font-medium">Grupo</th>
               <th className="py-3 font-medium">Unidad</th>
-              {gestion && <th className="py-3 text-right font-medium">Costo unitario</th>}
+              {gestion && <th className="py-3 text-right font-medium">Costo vigente</th>}
               {gestion && <th className="px-5 py-3 text-right font-medium">Actualizar</th>}
             </tr>
           </thead>
@@ -116,22 +136,27 @@ export default async function InsumosPage({ searchParams }: Props) {
                     ) : (
                       formatARS(costoDe(f))
                     )}
+                    <div className="text-xs text-ink-subtle">{origenDe(f)}</div>
                   </td>
                 )}
                 {gestion && (
                   <td className="px-5 py-2">
-                    <form action={actualizarCosto} className="flex items-center justify-end gap-2">
-                      <input type="hidden" name="id" value={f.id} />
-                      <input
-                        name="costo"
-                        inputMode="decimal"
-                        placeholder="0,00"
-                        defaultValue={String(costoDe(f)).replace(".", ",")}
-                        aria-label={`Costo de ${f.nombre}`}
-                        className={`${INPUT} w-28 text-right tabular-nums`}
-                      />
-                      <button type="submit" className={BTN_GHOST}>Guardar</button>
-                    </form>
+                    {vigentes.get(f.id)?.ultimaCompra ? (
+                      <p className="text-right text-xs text-ink-subtle">Toma el precio de la compra</p>
+                    ) : (
+                      <form action={actualizarCosto} className="flex items-center justify-end gap-2">
+                        <input type="hidden" name="id" value={f.id} />
+                        <input
+                          name="costo"
+                          inputMode="decimal"
+                          placeholder="0,00"
+                          defaultValue={String(manualDe(f)).replace(".", ",")}
+                          aria-label={`Costo manual de ${f.nombre}`}
+                          className={`${INPUT} w-28 text-right tabular-nums`}
+                        />
+                        <button type="submit" className={BTN_GHOST}>Guardar</button>
+                      </form>
+                    )}
                   </td>
                 )}
               </tr>

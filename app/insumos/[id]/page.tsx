@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
 import { Aviso, BTN, CARD, INPUT } from "@/components/ui";
+import { formatARS } from "@/lib/format";
 import { getPerfil, puedeGestionar } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
 import { editarInsumo } from "../actions";
@@ -30,6 +31,34 @@ export default async function EditarInsumoPage({ params, searchParams }: Props) 
   if (!data) notFound();
 
   const i = data as { id: string; nombre: string; grupo: string; unidad: string; costo_unitario: number | string; activo: boolean };
+
+  const [{ data: comprasData }, { data: manualData }] = await Promise.all([
+    supabase
+      .from("compra_items")
+      .select("cantidad, precio_unitario, compras!inner(fecha, numero_factura, proveedores(nombre))")
+      .eq("insumo_id", id)
+      .order("fecha", { referencedTable: "compras", ascending: false }),
+    supabase
+      .from("insumo_costos_manual")
+      .select("costo_unitario, vigente_desde")
+      .eq("insumo_id", id)
+      .order("vigente_desde", { ascending: false })
+      .order("created_at", { ascending: false }),
+  ]);
+
+  type CompraHist = {
+    cantidad: number | string;
+    precio_unitario: number | string;
+    compras: { fecha: string; numero_factura: string | null; proveedores: { nombre: string } | null } | null;
+  };
+  const compras = (comprasData ?? []) as unknown as CompraHist[];
+  const manuales = (manualData ?? []) as Array<{ costo_unitario: number | string; vigente_desde: string }>;
+  const hayCompras = compras.length > 0;
+
+  const fecha = (iso: string) => {
+    const [anio, mes, dia] = iso.split("-");
+    return `${dia}/${mes}/${anio}`;
+  };
 
   return (
     <>
@@ -64,7 +93,7 @@ export default async function EditarInsumoPage({ params, searchParams }: Props) 
             </select>
           </label>
           <label className="block">
-            <span className="text-xs font-medium text-ink-muted">Costo unitario</span>
+            <span className="text-xs font-medium text-ink-muted">Costo manual (se usa solo si no hay compras)</span>
             <input name="costo" inputMode="decimal" required defaultValue={String(i.costo_unitario).replace(".", ",")} className={`${INPUT} mt-1.5 w-full text-right tabular-nums`} />
           </label>
           <label className="flex items-center gap-2 self-end pb-2 text-sm">
@@ -75,6 +104,57 @@ export default async function EditarInsumoPage({ params, searchParams }: Props) 
             <button type="submit" className={BTN}>Guardar cambios</button>
           </div>
         </form>
+      </section>
+
+      <section className={`${CARD} mt-6 overflow-x-auto p-6`}>
+        <h2 className="text-sm font-semibold">Historial de compras</h2>
+        <p className="mt-1 text-xs text-ink-subtle">
+          {hayCompras
+            ? "El costo vigente es el precio de la compra más reciente."
+            : "Todavía no hay compras de este insumo. Se usa el costo manual."}
+        </p>
+        <table className="mt-4 w-full min-w-[480px] text-sm">
+          <thead>
+            <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
+              <th className="py-2 font-medium">Fecha</th>
+              <th className="py-2 font-medium">Proveedor</th>
+              <th className="py-2 font-medium">Factura</th>
+              <th className="py-2 text-right font-medium">Cantidad</th>
+              <th className="py-2 text-right font-medium">Precio unitario</th>
+            </tr>
+          </thead>
+          <tbody>
+            {compras.map((c, n) => (
+              <tr key={n} className="border-b border-line last:border-0">
+                <td className="py-2">{c.compras ? fecha(c.compras.fecha) : "—"}</td>
+                <td className="py-2 text-ink-muted">{c.compras?.proveedores?.nombre ?? "—"}</td>
+                <td className="py-2 text-ink-muted">{c.compras?.numero_factura ?? "—"}</td>
+                <td className="py-2 text-right tabular-nums">{String(c.cantidad)}</td>
+                <td className="py-2 text-right tabular-nums">{formatARS(Number(c.precio_unitario))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className={`${CARD} mt-6 overflow-x-auto p-6`}>
+        <h2 className="text-sm font-semibold">Cambios de costo manual</h2>
+        <table className="mt-4 w-full min-w-[320px] text-sm">
+          <thead>
+            <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
+              <th className="py-2 font-medium">Vigente desde</th>
+              <th className="py-2 text-right font-medium">Costo</th>
+            </tr>
+          </thead>
+          <tbody>
+            {manuales.map((m, n) => (
+              <tr key={n} className="border-b border-line last:border-0">
+                <td className="py-2">{fecha(m.vigente_desde)}</td>
+                <td className="py-2 text-right tabular-nums">{formatARS(Number(m.costo_unitario))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </section>
     </>
   );

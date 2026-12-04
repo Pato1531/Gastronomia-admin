@@ -72,8 +72,8 @@ export default async function ProductosPage({ searchParams }: Props) {
     supabase.from("canales").select("id, codigo, nombre").eq("activo", true).order("codigo"),
     consultaMargen,
     supabase.from("marca_canales").select("marca_id, canal_id, comision_total_pct, marcas(nombre), canales(codigo)"),
-    // Recetas que usan insumos sin costo: su margen está sobreestimado.
-    supabase.from("receta_items").select("producto_id, insumos!inner(costo_unitario)").eq("insumos.costo_unitario", 0),
+    // Productos con insumos sin costo vigente (ni compra ni costo manual): margen sobreestimado.
+    supabase.from("v_producto_costo").select("producto_id").gt("lineas_sin_costo", 0),
   ]);
 
   const marcas = (marcasData ?? []) as Array<{ id: string; nombre: string }>;
