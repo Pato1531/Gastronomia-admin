@@ -4,11 +4,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Boxes,
+  ChartLine,
   LayoutDashboard,
   LogOut,
   Receipt,
   Settings,
   ShoppingBag,
+  Store,
   Truck,
   UtensilsCrossed,
 } from "lucide-react";
@@ -29,6 +31,8 @@ const NAV = [
   { href: "/compras", label: "Compras", icon: ShoppingBag, soloGestion: false },
   { href: "/insumos", label: "Insumos", icon: Boxes, soloGestion: false },
   { href: "/productos", label: "Productos y costos", icon: UtensilsCrossed, soloGestion: true },
+  { href: "/ventas", label: "Ventas", icon: Store, soloGestion: true },
+  { href: "/metricas", label: "Métricas", icon: ChartLine, soloGestion: true },
 ];
 
 export function AppShell({
