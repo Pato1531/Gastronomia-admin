@@ -1,141 +1,134 @@
 -- =========================================================
--- 0008 · Ventas y métricas
+-- 0008 · Ventas mensuales y margen por empresa
 -- Requiere 0001, 0004, 0006 y 0007 ya ejecutadas.
+-- Reemplaza la versión anterior de esta migración (nunca se ejecutó).
 --
--- Supuestos a revisar (ver también las notas en el README):
---  · monto_bruto es el monto vendido con IVA incluido (precio de carta).
---  · Ingreso neto = monto / (1 + IVA de ventas de la marca).
---  · Regalía y comisión se calculan sobre monto_bruto, igual que en
---    v_margen_producto. Si la plataforma ya descontó la comisión del
---    monto que se importa, la comisión queda contada dos veces.
---  · Costo = cantidad × costo unitario de la receta a fin de mes
---    (historial de costos de la 0007).
+-- Modelo:
+--  · Las ventas se cargan como total facturado por mes, marca y canal.
+--    No hay detalle por producto: el margen por producto sigue en Productos.
+--  · Ingreso neto = venta / (1 + IVA de ventas de la marca).
+--  · Regalía y comisión se calculan sobre la venta bruta (configuración
+--    de marcas y marca_canales).
+--  · Costo = compras de insumos de la marca en el mes, repartido entre
+--    sus canales en proporción a la venta. Si la marca no tiene compras
+--    cargadas en el mes, el costo queda null y no se muestra margen.
+--  · Supuesto a validar: los totales de compras se toman tal como están
+--    cargados (con o sin IVA según cómo cargues los precios).
 -- =========================================================
 
--- 1. Ventas importadas --------------------------------------------------
+-- 0. Limpieza de la versión anterior, por si alguna vez se corrió.
+drop view if exists public.v_metricas_mensual;
+drop view if exists public.v_ventas_detalle;
+drop table if exists public.ventas;
 
-create table public.ventas (
+-- 1. Ventas mensuales -----------------------------------------------------
+
+create table public.ventas_mensuales (
   id uuid primary key default gen_random_uuid(),
   marca_id uuid not null references public.marcas(id),
   canal_id uuid not null references public.canales(id),
-  producto_id uuid not null references public.productos(id),
   periodo date not null,                 -- siempre el primer día del mes
-  cantidad integer not null check (cantidad > 0),
   monto_bruto numeric(14,2) not null check (monto_bruto >= 0),
   created_at timestamptz not null default now(),
   created_by uuid references public.perfiles(id),
-  unique (marca_id, canal_id, producto_id, periodo)
+  unique (marca_id, canal_id, periodo)
 );
-create index ventas_periodo_idx on public.ventas (periodo, marca_id, canal_id);
 
-alter table public.ventas enable row level security;
+alter table public.ventas_mensuales enable row level security;
 
-create policy ventas_gestion on public.ventas
+create policy ventas_mensuales_gestion on public.ventas_mensuales
   for all to authenticated
   using (public.es_gestion())
   with check (public.es_gestion());
 
-grant select, insert, delete on public.ventas to authenticated;
+grant select, insert, update, delete on public.ventas_mensuales to authenticated;
 
--- 2. Importación transaccional ----------------------------------------
--- Reemplaza las ventas de una marca, canal y mes. Todo o nada.
+-- 2. Importación: alta o reemplazo por marca, canal y mes -----------------
 
-create or replace function public.importar_ventas(
-  p_marca uuid,
-  p_canal uuid,
-  p_periodo date,
-  p_items jsonb
-) returns integer
+create or replace function public.importar_ventas_mensuales(p_items jsonb)
+returns integer
 language plpgsql
 security invoker
 set search_path = public
 as $$
 declare
-  v_periodo date := date_trunc('month', p_periodo)::date;
   v_filas integer;
 begin
   if not public.es_gestion() then
     raise exception 'No autorizado';
   end if;
 
-  delete from public.ventas
-  where marca_id = p_marca and canal_id = p_canal and periodo = v_periodo;
-
-  insert into public.ventas (marca_id, canal_id, producto_id, periodo, cantidad, monto_bruto, created_by)
+  insert into public.ventas_mensuales (marca_id, canal_id, periodo, monto_bruto, created_by)
   select
-    p_marca,
-    p_canal,
-    (x->>'producto_id')::uuid,
-    v_periodo,
-    (x->>'cantidad')::integer,
+    (x->>'marca_id')::uuid,
+    (x->>'canal_id')::uuid,
+    date_trunc('month', (x->>'periodo')::date)::date,
     (x->>'monto')::numeric,
     auth.uid()
-  from jsonb_array_elements(p_items) as x;
+  from jsonb_array_elements(p_items) as x
+  on conflict (marca_id, canal_id, periodo)
+  do update set monto_bruto = excluded.monto_bruto,
+                created_by = excluded.created_by,
+                created_at = now();
 
   get diagnostics v_filas = row_count;
   return v_filas;
 end;
 $$;
 
-revoke execute on function public.importar_ventas(uuid, uuid, date, jsonb) from public, anon;
-grant execute on function public.importar_ventas(uuid, uuid, date, jsonb) to authenticated;
+revoke execute on function public.importar_ventas_mensuales(jsonb) from public, anon;
+grant execute on function public.importar_ventas_mensuales(jsonb) to authenticated;
 
--- 3. Detalle por venta con margen ---------------------------------------
+-- 3. Margen por marca, canal y mes ----------------------------------------
 
-create view public.v_ventas_detalle with (security_invoker = true) as
+create view public.v_margen_canal_mensual with (security_invoker = true) as
+with ventas_marca_mes as (
+  select marca_id, periodo, sum(monto_bruto) as venta_total
+  from public.ventas_mensuales
+  group by marca_id, periodo
+),
+compras_marca_mes as (
+  select marca_id, date_trunc('month', fecha)::date as periodo, sum(total) as compras
+  from public.compras
+  group by marca_id, date_trunc('month', fecha)::date
+),
+base as (
+  select
+    v.marca_id, v.canal_id, v.periodo, v.monto_bruto,
+    vm.venta_total, cm.compras
+  from public.ventas_mensuales v
+  join ventas_marca_mes vm on vm.marca_id = v.marca_id and vm.periodo = v.periodo
+  left join compras_marca_mes cm on cm.marca_id = v.marca_id and cm.periodo = v.periodo
+),
+calculo as (
+  select
+    b.periodo,
+    m.id as marca_id,
+    m.nombre as marca,
+    coalesce(m.grupo, 'Sin empresa') as empresa,
+    c.id as canal_id,
+    c.codigo as canal,
+    b.monto_bruto as ventas_brutas,
+    round(b.monto_bruto / (1 + m.iva_ventas_pct / 100), 2) as ingreso_neto,
+    round(case when m.aplica_regalia
+      then b.monto_bruto * m.regalia_pct / 100 * (1 + m.regalia_iva_pct / 100)
+      else 0 end, 2) as regalia,
+    round(coalesce(b.monto_bruto * mc.comision_total_pct / 100, 0), 2) as comision,
+    b.compras as compras_marca_mes,
+    case when b.compras is null or b.venta_total = 0 then null
+         else round(b.compras * b.monto_bruto / b.venta_total, 2) end as costo_asignado
+  from base b
+  join public.marcas m on m.id = b.marca_id
+  join public.canales c on c.id = b.canal_id
+  left join public.marca_canales mc on mc.marca_id = b.marca_id and mc.canal_id = b.canal_id
+)
 select
-  v.id,
-  v.periodo,
-  v.marca_id,
-  m.nombre as marca,
-  v.canal_id,
-  c.codigo as canal,
-  v.producto_id,
-  p.nombre as producto,
-  v.cantidad,
-  v.monto_bruto,
-  round(v.monto_bruto / (1 + m.iva_ventas_pct / 100), 2) as ingreso_neto,
-  round(
-    case when m.aplica_regalia
-      then v.monto_bruto * m.regalia_pct / 100 * (1 + m.regalia_iva_pct / 100)
-      else 0 end
-  , 2) as regalia,
-  round(coalesce(v.monto_bruto * mc.comision_total_pct / 100, 0), 2) as comision,
-  round(k.out_costo * v.cantidad, 2) as costo_insumos,
-  k.out_sin_costo as lineas_sin_costo
-from public.ventas v
-join public.marcas m     on m.id = v.marca_id
-join public.canales c    on c.id = v.canal_id
-join public.productos p  on p.id = v.producto_id
-left join public.marca_canales mc on mc.marca_id = v.marca_id and mc.canal_id = v.canal_id
-cross join lateral public.costo_producto_al(
-  v.producto_id,
-  (date_trunc('month', v.periodo) + interval '1 month' - interval '1 day')::date
-) k;
+  x.*,
+  case when x.costo_asignado is null then null
+       else round(x.ingreso_neto - x.regalia - x.comision - x.costo_asignado, 2) end as ganancia,
+  case when x.costo_asignado is null or x.ingreso_neto = 0 then null
+       else round((x.ingreso_neto - x.regalia - x.comision - x.costo_asignado) / x.ingreso_neto * 100, 1) end as margen_pct
+from calculo x;
 
--- 4. Métricas por mes, marca y canal -----------------------------------
-
-create view public.v_metricas_mensual with (security_invoker = true) as
-select
-  periodo,
-  marca_id,
-  marca,
-  canal_id,
-  canal,
-  sum(cantidad)                       as unidades,
-  sum(monto_bruto)                    as ventas_brutas,
-  sum(ingreso_neto)                   as ingreso_neto,
-  sum(regalia)                        as regalia,
-  sum(comision)                       as comision,
-  sum(costo_insumos)                  as costo_insumos,
-  sum(ingreso_neto - regalia - comision - costo_insumos) as ganancia,
-  round(
-    sum(ingreso_neto - regalia - comision - costo_insumos)
-    / nullif(sum(ingreso_neto), 0) * 100
-  , 1)                                as margen_pct,
-  count(*) filter (where lineas_sin_costo > 0) as productos_sin_costo_completo
-from public.v_ventas_detalle
-group by periodo, marca_id, marca, canal_id, canal;
-
-grant select on public.v_ventas_detalle to authenticated;
-grant select on public.v_metricas_mensual to authenticated;
+grant select on public.ventas_mensuales to authenticated;
+grant select on public.v_margen_canal_mensual to authenticated;

@@ -3,79 +3,107 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { exigirGestion } from "@/lib/perfil";
+import { leerCsv, normalizarNombre } from "@/lib/csv";
+import { parseDecimal } from "@/lib/numeros";
 import { createClient } from "@/lib/supabase/server";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
-const MAX_FILAS = 3000;
+const MAX_LINEAS = 500;
+const MESES = [
+  "enero", "febrero", "marzo", "abril", "mayo", "junio",
+  "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+];
 
-type ItemVenta = { producto_id: string; cantidad: number; monto: number };
+function volver(mensaje: string): never {
+  redirect(`/ventas/importar?error=${encodeURIComponent(mensaje)}`);
+}
 
-function volver(mensaje: string, params: Record<string, string> = {}): never {
-  const q = new URLSearchParams({ error: mensaje, ...params }).toString();
-  redirect(`/ventas/importar?${q}`);
+/** Acepta "2026-03", "03/2026" o "marzo 2026". Devuelve YYYY-MM-01 o null. */
+function leerMes(raw: string): string | null {
+  const texto = normalizarNombre(raw);
+  let m = texto.match(/^(\d{4})-(\d{1,2})$/);
+  if (m) return fechaMes(Number(m[1]), Number(m[2]));
+  m = texto.match(/^(\d{1,2})\/(\d{4})$/);
+  if (m) return fechaMes(Number(m[2]), Number(m[1]));
+  m = texto.match(/^([a-z]+) (\d{4})$/);
+  if (m) {
+    const indice = MESES.indexOf(m[1]);
+    if (indice >= 0) return fechaMes(Number(m[2]), indice + 1);
+  }
+  return null;
+}
+
+function fechaMes(anio: number, mes: number): string | null {
+  if (mes < 1 || mes > 12 || anio < 2000 || anio > 2100) return null;
+  return `${anio}-${String(mes).padStart(2, "0")}-01`;
+}
+
+function columna(encabezados: string[], patrones: RegExp): number {
+  return encabezados.findIndex((h) => patrones.test(normalizarNombre(h)));
 }
 
 export async function importarVentas(formData: FormData) {
   await exigirGestion();
 
-  const marcaId = String(formData.get("marca_id") ?? "");
-  const canalId = String(formData.get("canal_id") ?? "");
-  const mes = String(formData.get("mes") ?? "");
+  const texto = String(formData.get("texto") ?? "").trim();
+  if (!texto) volver("Pegá la tabla con encabezado: Mes, Marca, Canal, Monto.");
 
-  if (!UUID.test(marcaId)) volver("Elegí una marca.");
-  if (!UUID.test(canalId)) volver("Elegí un canal.");
-  if (!MES.test(mes)) volver("Elegí el mes de las ventas.");
-
-  let crudos: unknown;
-  try {
-    crudos = JSON.parse(String(formData.get("items") ?? "[]"));
-  } catch {
-    volver("No se pudo leer el archivo. Probá de nuevo.");
+  const { encabezados, filas } = leerCsv(texto);
+  const iMes = columna(encabezados, /^mes|periodo/);
+  const iMarca = columna(encabezados, /^marca|empresa/);
+  const iCanal = columna(encabezados, /^canal/);
+  const iMonto = columna(encabezados, /monto|total|venta|facturad/);
+  if (iMes < 0 || iMarca < 0 || iCanal < 0 || iMonto < 0) {
+    volver("No reconozco las columnas. El encabezado tiene que tener Mes, Marca, Canal y Monto.");
   }
-  if (!Array.isArray(crudos) || crudos.length === 0) volver("No hay filas para importar.");
-  if (crudos.length > MAX_FILAS) volver(`Máximo ${MAX_FILAS} filas por importación.`);
-
-  // Se valida cada fila de nuevo: el navegador no es de confianza.
-  const porProducto = new Map<string, ItemVenta>();
-  for (const fila of crudos as Array<Record<string, unknown>>) {
-    const productoId = String(fila.producto_id ?? "");
-    const cantidad = Number(fila.cantidad);
-    const monto = Number(fila.monto);
-    if (!UUID.test(productoId)) volver("Hay filas sin producto válido.");
-    if (!Number.isInteger(cantidad) || cantidad <= 0 || cantidad > 100000) volver("Hay cantidades no válidas.");
-    if (!Number.isFinite(monto) || monto < 0 || monto > 1_000_000_000) volver("Hay montos no válidos.");
-
-    // Si un producto aparece varias veces en el archivo, se suma.
-    const previo = porProducto.get(productoId);
-    porProducto.set(productoId, {
-      producto_id: productoId,
-      cantidad: (previo?.cantidad ?? 0) + cantidad,
-      monto: (previo?.monto ?? 0) + monto,
-    });
-  }
+  if (filas.length === 0) volver("No hay filas debajo del encabezado.");
+  if (filas.length > MAX_LINEAS) volver(`Máximo ${MAX_LINEAS} filas por importación.`);
 
   const supabase = await createClient();
+  const [{ data: marcasData }, { data: canalesData }] = await Promise.all([
+    supabase.from("marcas").select("id, nombre"),
+    supabase.from("canales").select("id, codigo, nombre"),
+  ]);
+  const marcas = new Map(
+    ((marcasData ?? []) as Array<{ id: string; nombre: string }>).map((m) => [normalizarNombre(m.nombre), m.id])
+  );
+  const canales = new Map<string, string>();
+  for (const c of (canalesData ?? []) as Array<{ id: string; codigo: string; nombre: string }>) {
+    canales.set(normalizarNombre(c.codigo), c.id);
+    canales.set(normalizarNombre(c.nombre), c.id);
+  }
 
-  // Los productos tienen que ser de la marca elegida.
-  const ids = [...porProducto.keys()];
-  const { data: deLaMarca, error: errorProductos } = await supabase
-    .from("productos")
-    .select("id")
-    .eq("marca_id", marcaId)
-    .in("id", ids);
-  if (errorProductos) volver("No se pudieron verificar los productos.");
-  if ((deLaMarca ?? []).length !== ids.length) volver("Algún producto no pertenece a la marca elegida.");
+  // Se valida todo antes de guardar: si una línea falla, no se guarda nada.
+  const errores: string[] = [];
+  const items: Array<{ marca_id: string; canal_id: string; periodo: string; monto: number }> = [];
+  const vistos = new Set<string>();
 
-  const { error } = await supabase.rpc("importar_ventas", {
-    p_marca: marcaId,
-    p_canal: canalId,
-    p_periodo: `${mes}-01`,
-    p_items: [...porProducto.values()],
+  filas.forEach((fila, n) => {
+    const linea = n + 2; // +1 por el encabezado, +1 porque la numeración empieza en 1
+    const mes = leerMes(fila[iMes] ?? "");
+    const marcaId = marcas.get(normalizarNombre(fila[iMarca] ?? ""));
+    const canalId = canales.get(normalizarNombre(fila[iCanal] ?? ""));
+    const monto = parseDecimal((fila[iMonto] ?? "").replace(/\$/g, ""), { max: 1_000_000_000 });
+
+    if (!mes) return errores.push(`Línea ${linea}: mes no reconocido ("${fila[iMes] ?? ""}").`);
+    if (!marcaId) return errores.push(`Línea ${linea}: marca no existe ("${fila[iMarca] ?? ""}").`);
+    if (!canalId) return errores.push(`Línea ${linea}: canal no existe ("${fila[iCanal] ?? ""}").`);
+    if (monto === null) return errores.push(`Línea ${linea}: monto no válido ("${fila[iMonto] ?? ""}").`);
+
+    const clave = `${marcaId}|${canalId}|${mes}`;
+    if (vistos.has(clave)) return errores.push(`Línea ${linea}: repetida para ese mes, marca y canal.`);
+    vistos.add(clave);
+
+    items.push({ marca_id: marcaId, canal_id: canalId, periodo: mes, monto });
   });
+
+  if (errores.length > 0) {
+    volver(`No se guardó nada. ${errores.slice(0, 5).join(" ")}${errores.length > 5 ? ` Y ${errores.length - 5} más.` : ""}`);
+  }
+
+  const { error } = await supabase.rpc("importar_ventas_mensuales", { p_items: items });
   if (error) volver("No se pudieron guardar las ventas.");
 
   revalidatePath("/ventas");
   revalidatePath("/metricas");
-  redirect(`/ventas?ok=${porProducto.size}`);
+  redirect(`/ventas?ok=${items.length}`);
 }
