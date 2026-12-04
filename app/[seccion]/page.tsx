@@ -2,7 +2,6 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
 
 const SECCIONES = {
-  cheques: "Cheques",
   proveedores: "Proveedores",
   compras: "Compras",
   configuracion: "Configuración",
