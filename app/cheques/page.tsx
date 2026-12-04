@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { KpiCard } from "@/components/kpi-card";
 import { PageHeader } from "@/components/page-header";
@@ -222,6 +223,11 @@ export default async function ChequesPage({ searchParams }: Props) {
                   </td>
                   <td className="px-5 py-2">
                     <div className="flex items-center justify-end gap-2">
+                      {!cerrado && (pendiente || esDueno) && (
+                        <Link href={`/cheques/${c.id}`} className="text-sm font-medium text-petrol hover:underline">
+                          Editar
+                        </Link>
+                      )}
                       {pendiente && esDueno && (
                         <>
                           <form action={aprobarCheque}>
