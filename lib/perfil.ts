@@ -11,6 +11,7 @@ export async function getPerfil() {
     .from("perfiles")
     .select("nombre, rol")
     .eq("id", user.id)
+    .eq("activo", true)
     .maybeSingle();
 
   return (data as { nombre: string; rol: Rol } | null) ?? null;

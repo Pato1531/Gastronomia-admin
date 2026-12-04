@@ -4,7 +4,6 @@ import { PageHeader } from "@/components/page-header";
 const SECCIONES = {
   proveedores: "Proveedores",
   compras: "Compras",
-  configuracion: "Configuración",
 } as const;
 
 export function generateStaticParams() {
