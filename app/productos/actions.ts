@@ -167,3 +167,32 @@ export async function guardarComision(formData: FormData) {
   if (error) volverLista("No se pudo guardar la comisión.");
   refrescar();
 }
+
+export async function editarProducto(formData: FormData) {
+  await exigirGestion();
+
+  const id = uuidDe(formData, "id");
+  if (!id) volverLista("Producto no válido.");
+
+  const nombre = String(formData.get("nombre") ?? "").trim();
+  const marcaId = uuidDe(formData, "marca_id");
+  const categoria = String(formData.get("categoria") ?? "").trim().slice(0, 80);
+  const activo = formData.get("activo") === "on";
+
+  if (!nombre || nombre.length > 120) volverProducto(id, "Ingresá un nombre de hasta 120 caracteres.");
+  if (!marcaId) volverProducto(id, "Elegí una marca.");
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("productos")
+    .update({ nombre, marca_id: marcaId, categoria: categoria || null, activo })
+    .eq("id", id);
+
+  if (error) {
+    if (error.code === "23505") volverProducto(id, "Ya existe un producto con ese nombre en esa marca.");
+    volverProducto(id, "No se pudo guardar los cambios.");
+  }
+
+  refrescar();
+  redirect(`/productos/${id}?ok=datos`);
+}

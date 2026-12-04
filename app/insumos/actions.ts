@@ -61,3 +61,37 @@ export async function actualizarCosto(formData: FormData) {
   revalidatePath("/insumos");
   revalidatePath("/productos", "layout");
 }
+
+export async function editarInsumo(formData: FormData) {
+  await exigirGestion();
+
+  const id = String(formData.get("id") ?? "");
+  if (!UUID.test(id)) redirect("/insumos");
+  const destino = `/insumos/${id}`;
+  const fallar = (m: string): never => redirect(`${destino}?error=${encodeURIComponent(m)}`);
+
+  const nombre = String(formData.get("nombre") ?? "").trim();
+  const grupo = String(formData.get("grupo") ?? "");
+  const unidad = String(formData.get("unidad") ?? "");
+  const costo = parseDecimal(formData.get("costo"), { max: 1_000_000_000 });
+  const activo = formData.get("activo") === "on";
+
+  if (!nombre || nombre.length > 120) fallar("Ingresá un nombre de hasta 120 caracteres.");
+  if (!GRUPOS.includes(grupo) || !UNIDADES.includes(unidad)) fallar("Grupo o unidad no válidos.");
+  if (costo === null) fallar("Costo no válido (ej: 1650,50).");
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("insumos")
+    .update({ nombre, grupo, unidad, costo_unitario: costo, activo, updated_at: new Date().toISOString() })
+    .eq("id", id);
+
+  if (error) {
+    if (error.code === "23505") fallar("Ya existe un insumo con ese nombre en este grupo.");
+    fallar("No se pudo guardar los cambios.");
+  }
+
+  revalidatePath("/insumos");
+  revalidatePath("/productos", "layout");
+  redirect(`${destino}?ok=1`);
+}

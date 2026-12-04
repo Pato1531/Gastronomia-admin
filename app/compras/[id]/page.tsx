@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
-import { Aviso, BTN, CARD, INPUT } from "@/components/ui";
+import { Aviso, BTN, BTN_GHOST, CARD, INPUT } from "@/components/ui";
 import { formatARS, formatNum } from "@/lib/format";
 import { getPerfil, puedeGestionar } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
-import { cambiarEstadoCompra } from "../actions";
+import { cambiarEstadoCompra, editarCompra, eliminarCompra } from "../actions";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ESTADOS: Record<string, string> = { pendiente: "Pendiente", parcial: "Pago parcial", pagada: "Pagada" };
@@ -127,6 +127,41 @@ export default async function CompraPage({ params, searchParams }: Props) {
               ))}
             </select>
             <button type="submit" className={BTN}>Guardar estado</button>
+          </form>
+        </section>
+      )}
+
+      {gestion && (
+        <section className={`${CARD} mt-8 p-6`}>
+          <h2 className="text-sm font-semibold">Datos de la compra</h2>
+          <form action={editarCompra} className="mt-4 grid gap-3 sm:grid-cols-3">
+            <input type="hidden" name="id" value={c.id} />
+            <label className="block">
+              <span className="text-xs font-medium text-ink-muted">Fecha</span>
+              <input name="fecha" type="date" required defaultValue={c.fecha} className={`${INPUT} mt-1.5 w-full`} />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-ink-muted">Factura</span>
+              <input name="numero_factura" maxLength={40} defaultValue={c.numero_factura ?? ""} className={`${INPUT} mt-1.5 w-full`} />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-ink-muted">Notas</span>
+              <input name="notas" maxLength={500} defaultValue={c.notas ?? ""} className={`${INPUT} mt-1.5 w-full`} />
+            </label>
+            <div className="flex items-end gap-2 sm:col-span-3">
+              <button type="submit" className={BTN}>Guardar datos</button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      {gestion && (
+        <section className={`${CARD} mt-8 p-6`}>
+          <h2 className="text-sm font-semibold">Eliminar compra</h2>
+          <p className="mt-0.5 text-xs text-ink-muted">Borra la compra y sus insumos. No cambia el costo de los insumos.</p>
+          <form action={eliminarCompra} className="mt-4">
+            <input type="hidden" name="id" value={c.id} />
+            <button type="submit" className={`${BTN_GHOST} text-negative`}>Eliminar compra</button>
           </form>
         </section>
       )}

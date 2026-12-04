@@ -7,6 +7,7 @@ import { formatARS, formatNum, formatPct } from "@/lib/format";
 import { getPerfil, puedeGestionar } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
 import {
+  editarProducto,
   actualizarLinea,
   agregarLinea,
   eliminarLinea,
@@ -82,6 +83,10 @@ export default async function ProductoPage({ params, searchParams }: Props) {
 
   if (!producto) notFound();
 
+  const { data: marcasData } = await supabase.from("marcas").select("id, nombre").eq("activa", true).order("nombre");
+  const marcasOpciones = (marcasData ?? []) as Array<{ id: string; nombre: string }>;
+  const datos = producto as unknown as { nombre: string; categoria: string | null; marca_id: string; activo: boolean };
+
   const marca = producto.marcas as unknown as { nombre: string; grupo: string | null } | null;
   const lineas = (lineasData ?? []) as unknown as Linea[];
   const canales = (canalesData ?? []) as Array<{ id: string; codigo: string; nombre: string }>;
@@ -143,6 +148,37 @@ export default async function ProductoPage({ params, searchParams }: Props) {
           value={String(insumosSinPrecio)}
           tone={insumosSinPrecio > 0 ? "negative" : "default"}
         />
+      </section>
+
+      {/* Datos del producto */}
+      <section className={`${CARD} mb-8 p-6`}>
+        <h2 className="text-sm font-semibold">Datos del producto</h2>
+        <form action={editarProducto} className="mt-4 grid gap-3 sm:grid-cols-2">
+          <input type="hidden" name="id" value={id} />
+          <label className="block sm:col-span-2">
+            <span className="text-xs font-medium text-ink-muted">Nombre</span>
+            <input name="nombre" required maxLength={120} defaultValue={datos.nombre} className={`${INPUT} mt-1.5 w-full`} />
+          </label>
+          <label className="block">
+            <span className="text-xs font-medium text-ink-muted">Marca</span>
+            <select name="marca_id" required defaultValue={datos.marca_id} className={`${INPUT} mt-1.5 w-full`}>
+              {marcasOpciones.map((m) => (
+                <option key={m.id} value={m.id}>{m.nombre}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-xs font-medium text-ink-muted">Categoría (opcional)</span>
+            <input name="categoria" maxLength={80} defaultValue={datos.categoria ?? ""} className={`${INPUT} mt-1.5 w-full`} />
+          </label>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2">
+            <input type="checkbox" name="activo" defaultChecked={datos.activo} className="size-4 accent-forest" />
+            Activo (si está apagado, no aparece en Productos y costos)
+          </label>
+          <div className="sm:col-span-2">
+            <button type="submit" className={BTN}>Guardar datos</button>
+          </div>
+        </form>
       </section>
 
       {/* Receta */}

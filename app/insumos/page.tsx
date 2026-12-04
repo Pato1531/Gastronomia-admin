@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { KpiCard } from "@/components/kpi-card";
 import { PageHeader } from "@/components/page-header";
 import { Aviso, BTN, BTN_GHOST, CARD, INPUT } from "@/components/ui";
@@ -99,7 +100,13 @@ export default async function InsumosPage({ searchParams }: Props) {
             )}
             {filas.map((f) => (
               <tr key={f.id} className="border-b border-line last:border-0">
-                <td className="px-5 py-3 font-medium">{f.nombre}</td>
+                <td className="px-5 py-3 font-medium">
+                  {gestion ? (
+                    <Link href={`/insumos/${f.id}`} className="hover:text-petrol">{f.nombre}</Link>
+                  ) : (
+                    f.nombre
+                  )}
+                </td>
                 <td className="py-3 text-ink-muted">{f.grupo}</td>
                 <td className="py-3 text-ink-muted">{f.unidad}</td>
                 {gestion && (

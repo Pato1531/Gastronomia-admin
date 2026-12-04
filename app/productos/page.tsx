@@ -78,7 +78,9 @@ export default async function ProductosPage({ searchParams }: Props) {
 
   const marcas = (marcasData ?? []) as Array<{ id: string; nombre: string }>;
   const canales = (canalesData ?? []) as Array<{ id: string; codigo: string; nombre: string }>;
-  const filas = (margenData ?? []) as unknown as Margen[];
+  const { data: activosData } = await supabase.from("productos").select("id").eq("activo", true);
+  const activos = new Set((activosData ?? []).map((p: { id: string }) => p.id));
+  const filas = ((margenData ?? []) as unknown as Margen[]).filter((f) => activos.has(f.producto_id));
   const comisiones = ((comisionesData ?? []) as unknown as Comision[]).sort((a, b) =>
     (a.marcas?.nombre ?? "").localeCompare(b.marcas?.nombre ?? "") ||
     (a.canales?.codigo ?? "").localeCompare(b.canales?.codigo ?? "")

@@ -81,3 +81,40 @@ export async function cambiarEstadoCompra(formData: FormData) {
   revalidatePath("/compras");
   redirect(`/compras/${id}?ok=1`);
 }
+
+export async function editarCompra(formData: FormData) {
+  await exigirGestion();
+
+  const id = uuidDe(formData, "id");
+  const fecha = String(formData.get("fecha") ?? "");
+  if (!id) redirect("/compras");
+  if (!FECHA.test(fecha)) redirect(`/compras/${id}?error=${encodeURIComponent("Revisá la fecha.")}`);
+
+  const factura = String(formData.get("numero_factura") ?? "").trim().slice(0, 40) || null;
+  const notas = String(formData.get("notas") ?? "").trim().slice(0, 500) || null;
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("compras")
+    .update({ fecha, numero_factura: factura, notas })
+    .eq("id", id);
+  if (error) redirect(`/compras/${id}?error=${encodeURIComponent("No se pudo guardar los cambios.")}`);
+
+  revalidatePath("/compras");
+  redirect(`/compras/${id}?ok=1`);
+}
+
+/** Borra la compra y sus items (cascada). Solo gestión. */
+export async function eliminarCompra(formData: FormData) {
+  await exigirGestion();
+
+  const id = uuidDe(formData, "id");
+  if (!id) redirect("/compras");
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("compras").delete().eq("id", id);
+  if (error) redirect(`/compras/${id}?error=${encodeURIComponent("No se pudo eliminar la compra.")}`);
+
+  revalidatePath("/compras");
+  redirect("/compras");
+}
