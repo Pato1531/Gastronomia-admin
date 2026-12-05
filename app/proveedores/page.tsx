@@ -4,6 +4,8 @@ import { PageHeader } from "@/components/page-header";
 import { Aviso, BTN, BTN_GHOST, CARD, INPUT } from "@/components/ui";
 import { getPerfil, puedeGestionar } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
+import { formatARS } from "@/lib/format";
+import { resumenPorProveedor, type ChequeResumen, type CompraResumen } from "@/lib/proveedores-resumen";
 import { crearProveedor } from "./actions";
 import { ProveedorCampos } from "./campos";
 
@@ -36,10 +38,22 @@ export default async function ProveedoresPage({ searchParams }: Props) {
     .order("nombre");
   if (busqueda) consulta = consulta.ilike("nombre", `%${busqueda}%`);
 
-  const { data, error: errorLectura } = await consulta;
+  const [{ data, error: errorLectura }, { data: comprasData }, { data: chequesData }] = await Promise.all([
+    consulta,
+    gestion
+      ? supabase.from("compras").select("proveedor_id, total, estado")
+      : Promise.resolve({ data: [] as CompraResumen[] }),
+    gestion
+      ? supabase.from("cheques").select("proveedor_id, monto, tipo, estado")
+      : Promise.resolve({ data: [] as ChequeResumen[] }),
+  ]);
   const proveedores = (data ?? []) as Proveedor[];
   const activos = proveedores.filter((p) => p.activo).length;
-  const colSpan = gestion ? 5 : 4;
+  const resumen = resumenPorProveedor(
+    (comprasData ?? []) as CompraResumen[],
+    (chequesData ?? []) as ChequeResumen[],
+  );
+  const colSpan = gestion ? 8 : 4;
 
   return (
     <>
@@ -64,13 +78,16 @@ export default async function ProveedoresPage({ searchParams }: Props) {
       </form>
 
       <div className={`${CARD} overflow-x-auto`}>
-        <table className="w-full min-w-[640px] text-sm">
+        <table className={`w-full text-sm ${gestion ? "min-w-[960px]" : "min-w-[640px]"}`}>
           <thead>
             <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
               <th className="px-5 py-3 font-medium">Proveedor</th>
               <th className="py-3 font-medium">CUIT</th>
               <th className="py-3 font-medium">Contacto</th>
               <th className="py-3 font-medium">Condición de pago</th>
+              {gestion && <th className="py-3 text-right font-medium">Compras</th>}
+              {gestion && <th className="py-3 text-right font-medium">Pendiente</th>}
+              {gestion && <th className="py-3 text-right font-medium">Cheques emitidos</th>}
               {gestion && <th className="px-5 py-3 text-right font-medium">Ficha</th>}
             </tr>
           </thead>
@@ -91,6 +108,22 @@ export default async function ProveedoresPage({ searchParams }: Props) {
                 <td className="py-3 tabular-nums text-ink-muted">{formatearCuit(p.cuit)}</td>
                 <td className="py-3 text-ink-muted">{p.contacto ?? "—"}</td>
                 <td className="py-3 text-ink-muted">{p.condicion_pago ?? "—"}</td>
+                {gestion && (
+                  <td className="py-3 text-right tabular-nums">
+                    {resumen.get(p.id)?.compras ? formatARS(resumen.get(p.id)!.compras) : <span className="text-ink-subtle">—</span>}
+                    {resumen.get(p.id)?.cantCompras ? <span className="ml-1.5 text-xs text-ink-subtle">({resumen.get(p.id)!.cantCompras})</span> : null}
+                  </td>
+                )}
+                {gestion && (
+                  <td className="py-3 text-right tabular-nums">
+                    {resumen.get(p.id)?.pendiente ? formatARS(resumen.get(p.id)!.pendiente) : <span className="text-ink-subtle">—</span>}
+                  </td>
+                )}
+                {gestion && (
+                  <td className="py-3 text-right tabular-nums">
+                    {resumen.get(p.id)?.chequesEmitidos ? formatARS(resumen.get(p.id)!.chequesEmitidos) : <span className="text-ink-subtle">—</span>}
+                  </td>
+                )}
                 {gestion && (
                   <td className="px-5 py-3 text-right">
                     <Link href={`/proveedores/${p.id}`} className="text-sm font-medium text-petrol hover:underline">
