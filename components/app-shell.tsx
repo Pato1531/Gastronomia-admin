@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Banknote,
   Boxes,
   ChartLine,
+  FileText,
   Landmark,
   LayoutDashboard,
   LogOut,
@@ -36,6 +38,8 @@ const NAV = [
   { href: "/ventas", label: "Ventas", icon: Store, soloGestion: true },
   { href: "/cobros", label: "Cobros", icon: Wallet, soloGestion: true },
   { href: "/caja", label: "Caja proyectada", icon: Landmark, soloGestion: true },
+  { href: "/gastos", label: "Gastos", icon: Banknote, soloGestion: true },
+  { href: "/resultado", label: "Estado de resultado", icon: FileText, soloGestion: true },
   { href: "/metricas", label: "Métricas", icon: ChartLine, soloGestion: true },
 ];
 

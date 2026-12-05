@@ -1,0 +1,170 @@
+import { redirect } from "next/navigation";
+import { KpiCard } from "@/components/kpi-card";
+import { PageHeader } from "@/components/page-header";
+import { Aviso, BTN, BTN_GHOST, CARD, INPUT } from "@/components/ui";
+import { formatARS } from "@/lib/format";
+import { CATEGORIAS, MESES, mesActualBA, rangoMes } from "@/lib/gastos";
+import { getPerfil, puedeGestionar } from "@/lib/perfil";
+import { createClient } from "@/lib/supabase/server";
+import { borrarGasto, crearGasto } from "./actions";
+
+type Props = {
+  searchParams: Promise<{ anio?: string; mes?: string; ok?: string; error?: string }>;
+};
+
+type Gasto = {
+  id: string;
+  fecha: string;
+  concepto: string;
+  categoria: string | null;
+  monto: number | string;
+  notas: string | null;
+  marcas: { nombre: string } | null;
+};
+
+function fechaCorta(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y}`;
+}
+
+export default async function GastosPage({ searchParams }: Props) {
+  const sp = await searchParams;
+  const perfil = await getPerfil();
+  if (!puedeGestionar(perfil?.rol)) redirect("/insumos");
+
+  const actual = mesActualBA();
+  const anio = /^\d{4}$/.test(sp.anio ?? "") ? Number(sp.anio) : actual.anio;
+  const mes = /^(1[0-2]|[1-9])$/.test(sp.mes ?? "") ? Number(sp.mes) : actual.mes;
+  const { desde, hasta } = rangoMes(anio, mes);
+  const hoy = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date());
+
+  const supabase = await createClient();
+  const [{ data: gastosData, error: errorLectura }, { data: marcasData }] = await Promise.all([
+    supabase
+      .from("gastos")
+      .select("id, fecha, concepto, categoria, monto, notas, marcas(nombre)")
+      .gte("fecha", desde)
+      .lt("fecha", hasta)
+      .order("fecha", { ascending: false }),
+    supabase.from("marcas").select("id, nombre").eq("activa", true).order("nombre"),
+  ]);
+
+  const gastos = (gastosData ?? []) as unknown as Gasto[];
+  const marcas = (marcasData ?? []) as Array<{ id: string; nombre: string }>;
+  const total = gastos.reduce((s, g) => s + Number(g.monto), 0);
+  const compartidos = gastos.filter((g) => !g.marcas).reduce((s, g) => s + Number(g.monto), 0);
+
+  const anios = [actual.anio - 1, actual.anio, actual.anio + 1];
+
+  return (
+    <>
+      <PageHeader
+        title="Gastos"
+        description="Gastos del mes que no salen de compras ni de ventas: sueldos, alquiler, servicios, etc."
+      />
+
+      <form className="mb-6 flex flex-wrap items-center gap-2">
+        <select name="mes" defaultValue={String(mes)} aria-label="Mes" className={INPUT}>
+          {MESES.map((nombre, i) => <option key={nombre} value={i + 1}>{nombre}</option>)}
+        </select>
+        <select name="anio" defaultValue={String(anio)} aria-label="Año" className={INPUT}>
+          {anios.map((a) => <option key={a} value={a}>{a}</option>)}
+        </select>
+        <button type="submit" className={BTN_GHOST}>Ver mes</button>
+      </form>
+
+      {sp.ok === "1" && <div className="mb-6"><Aviso tipo="ok">Gasto cargado.</Aviso></div>}
+      {sp.ok === "2" && <div className="mb-6"><Aviso tipo="ok">Gasto borrado.</Aviso></div>}
+      {sp.error && <div className="mb-6"><Aviso tipo="error">{sp.error}</Aviso></div>}
+      {errorLectura && <div className="mb-6"><Aviso tipo="error">No se pudieron cargar los gastos.</Aviso></div>}
+
+      <section className="grid gap-4 sm:grid-cols-3">
+        <KpiCard label="Gastos del mes" value={formatARS(total)} hint={`${gastos.length} cargado(s)`} />
+        <KpiCard label="Compartidos" value={formatARS(compartidos)} hint="Sin marca: no se reparten" />
+        <KpiCard label="Por marca" value={formatARS(total - compartidos)} hint="Cargados con marca" />
+      </section>
+
+      <div className={`${CARD} mt-6 overflow-x-auto`}>
+        <table className="w-full min-w-[760px] text-sm">
+          <thead>
+            <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
+              <th className="px-5 py-3 font-medium">Fecha</th>
+              <th className="py-3 font-medium">Concepto</th>
+              <th className="py-3 font-medium">Categoría</th>
+              <th className="py-3 font-medium">Marca</th>
+              <th className="py-3 text-right font-medium">Monto</th>
+              <th className="px-5 py-3 text-right font-medium">Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            {gastos.length === 0 && (
+              <tr><td colSpan={6} className="px-5 py-10 text-center text-ink-muted">No hay gastos cargados este mes.</td></tr>
+            )}
+            {gastos.map((g) => (
+              <tr key={g.id} className="border-b border-line last:border-0">
+                <td className="px-5 py-3 tabular-nums">{fechaCorta(g.fecha)}</td>
+                <td className="py-3">
+                  {g.concepto}
+                  {g.notas && <p className="text-xs text-ink-subtle">{g.notas}</p>}
+                </td>
+                <td className="py-3 text-ink-muted">{g.categoria ?? "—"}</td>
+                <td className="py-3 text-ink-muted">{g.marcas?.nombre ?? "Compartido"}</td>
+                <td className="py-3 text-right tabular-nums">{formatARS(g.monto)}</td>
+                <td className="px-5 py-3 text-right">
+                  <form action={borrarGasto} className="inline">
+                    <input type="hidden" name="id" value={g.id} />
+                    <input type="hidden" name="anio" value={String(anio)} />
+                    <input type="hidden" name="mes" value={String(mes)} />
+                    <button type="submit" className="text-xs text-negative hover:underline">Borrar</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <section className={`${CARD} mt-6 p-5`}>
+        <h2 className="text-sm font-semibold">Cargar gasto</h2>
+        <p className="mt-1 text-xs text-ink-subtle">Dejá la marca vacía si el gasto es compartido entre marcas.</p>
+        <form action={crearGasto} className="mt-4 grid gap-3 sm:grid-cols-2">
+          <input type="hidden" name="anio" value={String(anio)} />
+          <input type="hidden" name="mes" value={String(mes)} />
+          <label className="block">
+            <span className="text-xs font-medium text-ink-muted">Fecha</span>
+            <input name="fecha" type="date" required defaultValue={hoy >= desde && hoy < hasta ? hoy : desde} className={`${INPUT} mt-1.5 w-full`} />
+          </label>
+          <label className="block">
+            <span className="text-xs font-medium text-ink-muted">Monto</span>
+            <input name="monto" required inputMode="decimal" placeholder="Ej: 350000,00" className={`${INPUT} mt-1.5 w-full`} />
+          </label>
+          <label className="block">
+            <span className="text-xs font-medium text-ink-muted">Concepto</span>
+            <input name="concepto" required maxLength={120} placeholder="Ej: Alquiler local Lomas" className={`${INPUT} mt-1.5 w-full`} />
+          </label>
+          <label className="block">
+            <span className="text-xs font-medium text-ink-muted">Categoría</span>
+            <select name="categoria" required defaultValue="" className={`${INPUT} mt-1.5 w-full`}>
+              <option value="" disabled>Elegí una</option>
+              {CATEGORIAS.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-xs font-medium text-ink-muted">Marca (opcional)</span>
+            <select name="marca" defaultValue="" className={`${INPUT} mt-1.5 w-full`}>
+              <option value="">Compartido</option>
+              {marcas.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-xs font-medium text-ink-muted">Notas (opcional)</span>
+            <input name="notas" maxLength={500} className={`${INPUT} mt-1.5 w-full`} />
+          </label>
+          <div className="sm:col-span-2">
+            <button type="submit" className={BTN}>Guardar gasto</button>
+          </div>
+        </form>
+      </section>
+    </>
+  );
+}
