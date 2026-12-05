@@ -99,7 +99,7 @@ export default async function ProductosPage({ searchParams }: Props) {
     <>
       <PageHeader
         title="Productos y costos"
-        description="Costo de cada receta, precio por canal y margen. El margen se calcula sobre el ingreso neto, sin IVA."
+        description="Costo de cada receta, precio por canal y margen. El margen se calcula sobre el precio de venta."
         conPeriodo={false}
       />
 

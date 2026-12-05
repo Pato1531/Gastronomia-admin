@@ -274,7 +274,7 @@ export default async function MetricasPage({ searchParams }: Props) {
           tone={(total?.ganancia ?? 0) < 0 ? "negative" : "positive"}
           hint={total?.estimados ? `Incluye ${total.estimados} filas estimadas` : "Después de costo, comisión y regalía"}
         />
-        <KpiCard label="Margen" value={formatPct(total?.margen ?? null)} hint="Sobre ingreso neto, sin IVA" />
+        <KpiCard label="Margen" value={formatPct(total?.margen ?? null)} hint="Sobre la venta bruta" />
         <KpiCard label="Meses con datos" value={formatNum(total?.meses ?? 0)} hint="Algunas marcas empezaron a mitad de año" />
       </section>
 

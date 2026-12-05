@@ -110,7 +110,7 @@ export default async function ResultadoPage({ searchParams }: Props) {
 
   const filas: Fila[] = [
     { etiqueta: "Venta bruta (informativo)", valores: valoresDe(ventas), total: totalDe(ventas) },
-    { etiqueta: "Ingreso neto (sin IVA)", valores: valoresDe(ingreso), total: totalDe(ingreso), destacada: true },
+    { etiqueta: "Ingreso (venta bruta)", valores: valoresDe(ingreso), total: totalDe(ingreso), destacada: true },
     { etiqueta: "(−) Costo de mercadería: compras del mes", valores: valoresDe(cmv), total: totalDe(cmv), negativa: true },
     {
       etiqueta: "Margen bruto",
@@ -183,7 +183,7 @@ export default async function ResultadoPage({ searchParams }: Props) {
       </form>
 
       <section className="grid gap-4 sm:grid-cols-3">
-        <KpiCard label="Ingreso neto" value={formatARS(totalIngreso)} hint="Sin IVA" />
+        <KpiCard label="Ingreso" value={formatARS(totalIngreso)} hint="Venta bruta del mes" />
         <KpiCard
           label="Resultado del mes"
           value={formatARS(totalResultado)}
@@ -235,7 +235,7 @@ export default async function ResultadoPage({ searchParams }: Props) {
       <section className={`${CARD} mt-6 p-5`}>
         <h2 className="text-sm font-semibold">Cómo se calcula</h2>
         <ul className="mt-3 space-y-1.5 text-sm text-ink-muted">
-          <li>Ingreso neto: venta bruta sin IVA, igual que en Métricas.</li>
+          <li>Ingreso: venta bruta, igual que en Métricas. Como monotributistas no discriminamos IVA en ventas.</li>
           <li>Costo de mercadería: todas las compras cargadas en el mes. Una compra cargada tarde mueve el resultado de ese mes.</li>
           <li>Comisiones y regalías: los porcentajes cargados en cada marca y canal. Se calculan sobre la venta bruta.</li>
           <li>Gastos compartidos: van en la columna Compartido y no se reparten entre marcas.</li>
