@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { KpiCard } from "@/components/kpi-card";
 import { PageHeader } from "@/components/page-header";
-import { BTN_GHOST, CARD, INPUT } from "@/components/ui";
+import { Aviso, BTN_GHOST, CARD, INPUT } from "@/components/ui";
 import { formatARS, formatPct } from "@/lib/format";
 import { CATEGORIAS, MESES, mesActualBA, rangoMes } from "@/lib/gastos";
 import { getPerfil, puedeGestionar } from "@/lib/perfil";
@@ -15,6 +15,13 @@ const SIN_EMPRESA = "Sin empresa";
 /** Suma un monto en una columna (empresa) de una línea. */
 function sumar(mapa: Map<string, number>, columna: string, monto: number) {
   mapa.set(columna, (mapa.get(columna) ?? 0) + monto);
+}
+
+/** Primer día del mes anterior a una fecha ISO (YYYY-MM-DD). */
+function mesAnteriorIso(iso: string): string {
+  const d = new Date(`${iso.slice(0, 7)}-01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() - 1);
+  return d.toISOString().slice(0, 10);
 }
 
 type Fila = {
@@ -37,14 +44,21 @@ export default async function ResultadoPage({ searchParams }: Props) {
   const { desde, hasta } = rangoMes(anio, mes);
 
   const supabase = await createClient();
-  const [{ data: margenData }, { data: comprasData }, { data: gastosData }] = await Promise.all([
+  // La regalía se paga al mes siguiente: la de este mes sale de las ventas del mes anterior.
+  const desdeRegalia = mesAnteriorIso(desde);
+  const [{ data: margenData }, { data: regaliaData }, { data: comprasData }, { data: gastosData }] = await Promise.all([
     supabase
       .from("v_margen_canal_mensual")
-      .select("empresa, ventas_brutas, ingreso_neto, regalia, comision")
+      .select("empresa, ventas_brutas, ingreso_neto, comision")
       .eq("periodo", desde),
+    supabase
+      .from("v_margen_canal_mensual")
+      .select("empresa, regalia")
+      .eq("periodo", desdeRegalia),
     supabase.from("compras").select("total, marcas(grupo)").gte("fecha", desde).lt("fecha", hasta),
     supabase.from("gastos").select("categoria, monto, marcas(grupo)").gte("fecha", desde).lt("fecha", hasta),
   ]);
+  const sinVentasMesAnterior = (regaliaData ?? []).length === 0;
 
   // Acumuladores por línea. Cada mapa: columna (empresa) -> monto.
   const ventas = new Map<string, number>();
@@ -54,11 +68,14 @@ export default async function ResultadoPage({ searchParams }: Props) {
   const cmv = new Map<string, number>();
   const gastosCat = new Map<string, Map<string, number>>();
 
-  for (const f of (margenData ?? []) as Array<{ empresa: string; ventas_brutas: number | string; ingreso_neto: number | string; regalia: number | string; comision: number | string }>) {
+  for (const f of (margenData ?? []) as Array<{ empresa: string; ventas_brutas: number | string; ingreso_neto: number | string; comision: number | string }>) {
     sumar(ventas, f.empresa, Number(f.ventas_brutas));
     sumar(ingreso, f.empresa, Number(f.ingreso_neto));
-    sumar(regalia, f.empresa, Number(f.regalia));
     sumar(comision, f.empresa, Number(f.comision));
+  }
+
+  for (const f of (regaliaData ?? []) as Array<{ empresa: string; regalia: number | string }>) {
+    sumar(regalia, f.empresa, Number(f.regalia));
   }
 
   for (const c of (comprasData ?? []) as unknown as Array<{ total: number | string; marcas: { grupo: string | null } | null }>) {
@@ -119,7 +136,7 @@ export default async function ResultadoPage({ searchParams }: Props) {
       destacada: true,
     },
     { etiqueta: "(−) Comisiones de plataformas", valores: valoresDe(comision), total: totalDe(comision), negativa: true },
-    { etiqueta: "(−) Regalías (sobre la venta del mes)", valores: valoresDe(regalia), total: totalDe(regalia), negativa: true },
+    { etiqueta: "(−) Regalías (de la venta del mes anterior)", valores: valoresDe(regalia), total: totalDe(regalia), negativa: true },
     {
       etiqueta: "Contribución",
       valores: new Map(columnas.map((c) => [c, contribucion.get(c)!] as const)),
@@ -171,6 +188,14 @@ export default async function ResultadoPage({ searchParams }: Props) {
         title="Estado de resultado"
         description="Resultado del mes: ventas, costos y gastos. Lo automático viene de Ventas, Compras y Proveedores; los gastos se cargan a mano."
       />
+
+      {sinVentasMesAnterior && (
+        <div className="mb-6">
+          <Aviso tipo="error">
+            No hay ventas cargadas del mes anterior. La regalía de este mes figura en cero hasta que las cargues.
+          </Aviso>
+        </div>
+      )}
 
       <form className="mb-6 flex flex-wrap items-center gap-2">
         <select name="mes" defaultValue={String(mes)} aria-label="Mes" className={INPUT}>
@@ -237,7 +262,7 @@ export default async function ResultadoPage({ searchParams }: Props) {
         <ul className="mt-3 space-y-1.5 text-sm text-ink-muted">
           <li>Ingreso: venta bruta, igual que en Métricas. Como monotributistas no discriminamos IVA en ventas.</li>
           <li>Costo de mercadería: todas las compras cargadas en el mes. Una compra cargada tarde mueve el resultado de ese mes.</li>
-          <li>Comisiones y regalías: los porcentajes cargados en cada marca y canal. Se calculan sobre la venta bruta del mismo mes. La regalía se paga al mes siguiente, pero en el resultado figura en el mes de la venta. En la caja proyectada aparece en la fecha de pago.</li>
+          <li>Comisiones: se calculan sobre la venta bruta del mismo mes. Regalías: se pagan a mes vencido, así que la línea de cada mes muestra la regalía sobre la venta del mes anterior. Es el mismo monto que sale de caja.</li>
           <li>Gastos compartidos: van en la columna Compartido y no se reparten entre marcas.</li>
           <li>Cheques no se cuentan como gasto: el gasto ya está en la compra o en el gasto que se pagó con ese cheque.</li>
           <li>No incluye amortizaciones ni intereses bancarios, porque no están cargados.</li>
