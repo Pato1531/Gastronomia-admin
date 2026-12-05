@@ -78,11 +78,19 @@ export default async function NuevaCompraPage({ searchParams }: Props) {
         <section className={`${CARD} overflow-x-auto`}>
           <div className="border-b border-line px-5 py-4">
             <h2 className="text-sm font-semibold">Insumos</h2>
-            <p className="mt-0.5 text-xs text-ink-muted">Precio unitario sin IVA, en la unidad del insumo. Dejá vacías las líneas que no uses.</p>
+            <p className="mt-0.5 text-xs text-ink-muted">
+              Precio unitario SIN IVA, en la unidad del insumo. El IVA se suma y el costo queda con IVA (monotributo). Dejá vacías las líneas que no uses.
+            </p>
           </div>
-          <div className="grid min-w-[560px] gap-2 p-5">
+          <div className="grid min-w-[680px] gap-2 p-5">
+            <div className="grid grid-cols-[2fr_1fr_1fr_1fr] gap-2 text-xs font-medium text-ink-subtle">
+              <span>Insumo</span>
+              <span>Cantidad</span>
+              <span>Precio sin IVA</span>
+              <span>IVA</span>
+            </div>
             {Array.from({ length: LINEAS }, (_, i) => (
-              <div key={i} className="grid grid-cols-[2fr_1fr_1fr] gap-2">
+              <div key={i} className="grid grid-cols-[2fr_1fr_1fr_1fr] gap-2">
                 <select name={`insumo_${i}`} defaultValue="" aria-label={`Insumo línea ${i + 1}`} className={INPUT}>
                   <option value="">—</option>
                   {[...grupos.entries()].map(([grupo, lista]) => (
@@ -94,7 +102,12 @@ export default async function NuevaCompraPage({ searchParams }: Props) {
                   ))}
                 </select>
                 <input name={`cantidad_${i}`} inputMode="decimal" placeholder="Cantidad" aria-label={`Cantidad línea ${i + 1}`} className={`${INPUT} text-right tabular-nums`} />
-                <input name={`precio_${i}`} inputMode="decimal" placeholder="Precio unitario" aria-label={`Precio línea ${i + 1}`} className={`${INPUT} text-right tabular-nums`} />
+                <input name={`precio_${i}`} inputMode="decimal" placeholder="Precio sin IVA" aria-label={`Precio sin IVA línea ${i + 1}`} className={`${INPUT} text-right tabular-nums`} />
+                <select name={`iva_${i}`} defaultValue="21" aria-label={`IVA línea ${i + 1}`} className={INPUT}>
+                  <option value="21">21%</option>
+                  <option value="10.5">10,5%</option>
+                  <option value="0">0% / exento</option>
+                </select>
               </div>
             ))}
           </div>

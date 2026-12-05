@@ -31,6 +31,8 @@ type Linea = {
   cantidad: number | string;
   precio_unitario?: number | string;
   subtotal?: number | string;
+  precio_neto?: number | string | null;
+  iva_pct?: number | string | null;
   insumos: { nombre: string; unidad: string } | null;
 };
 
@@ -54,7 +56,7 @@ export default async function CompraPage({ params, searchParams }: Props) {
     supabase
       .from("compra_items")
       .select(gestion
-        ? "id, cantidad, precio_unitario, subtotal, insumos(nombre, unidad)"
+        ? "id, cantidad, precio_unitario, subtotal, precio_neto, iva_pct, insumos(nombre, unidad)"
         : "id, cantidad, insumos(nombre, unidad)")
       .eq("compra_id", id),
   ]);
@@ -91,13 +93,22 @@ export default async function CompraPage({ params, searchParams }: Props) {
             </div>
           )}
         </div>
+        {gestion && lineas.some((l) => l.iva_pct == null) && (
+          <div className="px-5 pt-4">
+            <Aviso tipo="error">
+              Hay ítems cargados antes de discriminar el IVA. Su precio está sin IVA y el costo sale más bajo de lo real. Corregilos cargando de nuevo la compra.
+            </Aviso>
+          </div>
+        )}
         <table className="w-full min-w-[520px] text-sm">
           <thead>
             <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
               <th className="px-5 py-3 font-medium">Insumo</th>
               <th className="py-3 text-right font-medium">Cantidad</th>
-              {gestion && <th className="py-3 text-right font-medium">Precio unitario</th>}
-              {gestion && <th className="px-5 py-3 text-right font-medium">Subtotal</th>}
+              {gestion && <th className="py-3 text-right font-medium">Neto</th>}
+              {gestion && <th className="py-3 text-right font-medium">IVA</th>}
+              {gestion && <th className="py-3 text-right font-medium">Precio c/IVA</th>}
+              {gestion && <th className="px-5 py-3 text-right font-medium">Subtotal c/IVA</th>}
             </tr>
           </thead>
           <tbody>
@@ -108,6 +119,16 @@ export default async function CompraPage({ params, searchParams }: Props) {
                   <span className="ml-2 text-xs text-ink-subtle">{l.insumos?.unidad}</span>
                 </td>
                 <td className="py-3 text-right tabular-nums">{formatNum(l.cantidad)}</td>
+                {gestion && (
+                  <td className="py-3 text-right tabular-nums">
+                    {l.precio_neto == null ? <span className="text-ink-subtle">Sin dato</span> : formatARS(l.precio_neto)}
+                  </td>
+                )}
+                {gestion && (
+                  <td className="py-3 text-right tabular-nums">
+                    {l.iva_pct == null ? <span className="text-ink-subtle">Sin dato</span> : `${formatNum(l.iva_pct)}%`}
+                  </td>
+                )}
                 {gestion && <td className="py-3 text-right tabular-nums">{formatARS(l.precio_unitario)}</td>}
                 {gestion && <td className="px-5 py-3 text-right tabular-nums">{formatARS(l.subtotal)}</td>}
               </tr>

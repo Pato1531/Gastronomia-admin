@@ -33,7 +33,16 @@ export async function crearCompra(formData: FormData) {
   if (!proveedorId) volver("Elegí un proveedor.");
   if (!FECHA.test(fecha)) volver("Revisá la fecha.");
 
-  const items: { insumo_id: string; cantidad: number; precio_unitario: number }[] = [];
+  // Monotributo: el IVA de compras es costo. Se carga el neto y la alícuota;
+  // el precio guardado es el final, con IVA.
+  const ALICUOTAS = [0, 10.5, 21];
+  const items: {
+    insumo_id: string;
+    cantidad: number;
+    precio_unitario: number;
+    precio_neto: number;
+    iva_pct: number;
+  }[] = [];
   for (let i = 0; i < LINEAS; i++) {
     const insumoId = uuidDe(formData, `insumo_${i}`);
     const cantidadRaw = formData.get(`cantidad_${i}`);
@@ -43,11 +52,21 @@ export async function crearCompra(formData: FormData) {
     if (vacia) continue;
 
     const cantidad = parseDecimal(cantidadRaw, { min: 0.001, max: 1_000_000 });
-    const precio = parseDecimal(precioRaw, { max: 1_000_000_000 });
-    if (!insumoId || cantidad === null || precio === null) {
-      volver(`Revisá la línea ${i + 1}: insumo, cantidad y precio son obligatorios.`);
+    const neto = parseDecimal(precioRaw, { max: 1_000_000_000 });
+    const iva = Number(formData.get(`iva_${i}`));
+    if (!insumoId || cantidad === null || neto === null) {
+      volver(`Revisá la línea ${i + 1}: insumo, cantidad y precio sin IVA son obligatorios.`);
     }
-    items.push({ insumo_id: insumoId, cantidad, precio_unitario: precio });
+    if (!ALICUOTAS.includes(iva)) volver(`Elegí el IVA de la línea ${i + 1}.`);
+
+    const conIva = Math.round(neto * (1 + iva / 100) * 10000) / 10000;
+    items.push({
+      insumo_id: insumoId,
+      cantidad,
+      precio_unitario: conIva,
+      precio_neto: neto,
+      iva_pct: iva,
+    });
   }
   if (items.length === 0) volver("Cargá al menos un insumo.");
 
