@@ -3,13 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { exigirGestion, exigirPerfil } from "@/lib/perfil";
-import { parseDecimal } from "@/lib/numeros";
 import { createClient } from "@/lib/supabase/server";
+import { leerLineas } from "./lineas";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const ESTADOS = ["pendiente", "parcial", "pagada"];
-const LINEAS = 8;
 
 function volver(mensaje: string): never {
   redirect(`/compras/nueva?error=${encodeURIComponent(mensaje)}`);
@@ -33,42 +32,8 @@ export async function crearCompra(formData: FormData) {
   if (!proveedorId) volver("Elegí un proveedor.");
   if (!FECHA.test(fecha)) volver("Revisá la fecha.");
 
-  // Monotributo: el IVA de compras es costo. Se carga el neto y la alícuota;
-  // el precio guardado es el final, con IVA.
-  const ALICUOTAS = [0, 10.5, 21];
-  const items: {
-    insumo_id: string;
-    cantidad: number;
-    precio_unitario: number;
-    precio_neto: number;
-    iva_pct: number;
-  }[] = [];
-  for (let i = 0; i < LINEAS; i++) {
-    const insumoId = uuidDe(formData, `insumo_${i}`);
-    const cantidadRaw = formData.get(`cantidad_${i}`);
-    const precioRaw = formData.get(`precio_${i}`);
-    const vacia =
-      !insumoId && !String(cantidadRaw ?? "").trim() && !String(precioRaw ?? "").trim();
-    if (vacia) continue;
-
-    const cantidad = parseDecimal(cantidadRaw, { min: 0.001, max: 1_000_000 });
-    const neto = parseDecimal(precioRaw, { max: 1_000_000_000 });
-    const iva = Number(formData.get(`iva_${i}`));
-    if (!insumoId || cantidad === null || neto === null) {
-      volver(`Revisá la línea ${i + 1}: insumo, cantidad y precio sin IVA son obligatorios.`);
-    }
-    if (!ALICUOTAS.includes(iva)) volver(`Elegí el IVA de la línea ${i + 1}.`);
-
-    const conIva = Math.round(neto * (1 + iva / 100) * 10000) / 10000;
-    items.push({
-      insumo_id: insumoId,
-      cantidad,
-      precio_unitario: conIva,
-      precio_neto: neto,
-      iva_pct: iva,
-    });
-  }
-  if (items.length === 0) volver("Cargá al menos un insumo.");
+  const leidas = leerLineas(formData);
+  if ("error" in leidas) volver(leidas.error);
 
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("crear_compra", {
@@ -77,13 +42,54 @@ export async function crearCompra(formData: FormData) {
     p_fecha: fecha,
     p_factura: factura,
     p_notas: notas,
-    p_items: items,
+    p_items: leidas.items,
+    p_ajustes: leidas.ajustes,
   });
 
   if (error || !data) volver("No se pudo guardar la compra.");
 
   revalidatePath("/compras");
   redirect(`/compras/${data}?ok=1`);
+}
+
+/** Reemplaza los ítems y ajustes de una compra guardada. Solo gestión. */
+export async function actualizarItemsCompra(formData: FormData) {
+  await exigirGestion();
+
+  const id = uuidDe(formData, "id");
+  if (!id) redirect("/compras");
+  const destino = `/compras/${id}/editar`;
+  const volverEdicion = (mensaje: string): never => redirect(`${destino}?error=${encodeURIComponent(mensaje)}`);
+
+  const marcaId = uuidDe(formData, "marca_id");
+  const proveedorId = uuidDe(formData, "proveedor_id");
+  const fecha = String(formData.get("fecha") ?? "");
+  const factura = String(formData.get("numero_factura") ?? "").trim().slice(0, 40) || null;
+  const notas = String(formData.get("notas") ?? "").trim().slice(0, 500) || null;
+  if (!marcaId) volverEdicion("Elegí una marca.");
+  if (!proveedorId) volverEdicion("Elegí un proveedor.");
+  if (!FECHA.test(fecha)) volverEdicion("Revisá la fecha.");
+
+  const leidas = leerLineas(formData);
+  if ("error" in leidas) return volverEdicion(leidas.error);
+
+  const supabase = await createClient();
+  const { error: errorDatos } = await supabase
+    .from("compras")
+    .update({ marca_id: marcaId, proveedor_id: proveedorId, fecha, numero_factura: factura, notas })
+    .eq("id", id);
+  if (errorDatos) volverEdicion("No se pudieron guardar los datos de la compra.");
+
+  const { error } = await supabase.rpc("actualizar_compra_items", {
+    p_compra: id,
+    p_items: leidas.items,
+    p_ajustes: leidas.ajustes,
+  });
+  if (error) redirect(`${destino}?error=${encodeURIComponent("No se pudo guardar la compra. Revisá los datos e intentá de nuevo.")}`);
+
+  revalidatePath("/compras");
+  revalidatePath(`/compras/${id}`);
+  redirect(`/compras/${id}?ok=2`);
 }
 
 export async function cambiarEstadoCompra(formData: FormData) {

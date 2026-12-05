@@ -36,6 +36,12 @@ type Linea = {
   insumos: { nombre: string; unidad: string } | null;
 };
 
+type Ajuste = {
+  id: string;
+  concepto: string;
+  monto: number | string;
+};
+
 export default async function CompraPage({ params, searchParams }: Props) {
   const { id } = await params;
   const { ok, error } = await searchParams;
@@ -45,7 +51,7 @@ export default async function CompraPage({ params, searchParams }: Props) {
   const gestion = puedeGestionar(perfil?.rol);
 
   const supabase = await createClient();
-  const [{ data: compraData }, { data: itemsData }] = await Promise.all([
+  const [{ data: compraData }, { data: itemsData }, { data: ajustesData }] = await Promise.all([
     supabase
       .from("compras")
       .select(gestion
@@ -59,11 +65,15 @@ export default async function CompraPage({ params, searchParams }: Props) {
         ? "id, cantidad, precio_unitario, subtotal, precio_neto, iva_pct, insumos(nombre, unidad)"
         : "id, cantidad, insumos(nombre, unidad)")
       .eq("compra_id", id),
+    gestion
+      ? supabase.from("compra_ajustes").select("id, concepto, monto").eq("compra_id", id).order("created_at")
+      : Promise.resolve({ data: [] as Ajuste[] }),
   ]);
 
   if (!compraData) notFound();
   const c = compraData as unknown as Compra;
   const lineas = (itemsData ?? []) as unknown as Linea[];
+  const ajustes = (ajustesData ?? []) as unknown as Ajuste[];
 
   return (
     <>
@@ -78,6 +88,12 @@ export default async function CompraPage({ params, searchParams }: Props) {
 
       {error && <div className="mb-6"><Aviso tipo="error">{error}</Aviso></div>}
       {ok === "1" && <div className="mb-6"><Aviso tipo="ok">Cambios guardados.</Aviso></div>}
+      {ok === "2" && <div className="mb-6"><Aviso tipo="ok">Compra actualizada.</Aviso></div>}
+      {gestion && (
+        <div className="mb-4 text-right">
+          <Link href={`/compras/${id}/editar`} className={BTN_GHOST}>Editar compra</Link>
+        </div>
+      )}
 
       <section className={`${CARD} mb-8 overflow-x-auto`}>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
@@ -96,7 +112,7 @@ export default async function CompraPage({ params, searchParams }: Props) {
         {gestion && lineas.some((l) => l.iva_pct == null) && (
           <div className="px-5 pt-4">
             <Aviso tipo="error">
-              Hay ítems cargados antes de discriminar el IVA. Su precio está sin IVA y el costo sale más bajo de lo real. Corregilos cargando de nuevo la compra.
+              Hay ítems cargados antes de discriminar el IVA. Su precio está sin IVA y el costo sale más bajo de lo real. Corregilos con Editar compra.
             </Aviso>
           </div>
         )}
@@ -136,6 +152,21 @@ export default async function CompraPage({ params, searchParams }: Props) {
           </tbody>
         </table>
       </section>
+
+      {gestion && ajustes.length > 0 && (
+        <section className={`${CARD} mb-8 p-6`}>
+          <h2 className="text-sm font-semibold">Ajustes</h2>
+          <p className="mt-0.5 text-xs text-ink-muted">Envío, descuentos o redondeos que forman parte del total.</p>
+          <ul className="mt-4 divide-y divide-line text-sm">
+            {ajustes.map((a) => (
+              <li key={a.id} className="flex items-center justify-between py-2">
+                <span>{a.concepto}</span>
+                <span className="tabular-nums">{formatARS(a.monto)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {gestion && (
         <section className={`${CARD} p-6`}>
