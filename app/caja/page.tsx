@@ -1,0 +1,198 @@
+import { redirect } from "next/navigation";
+import { KpiCard } from "@/components/kpi-card";
+import { PageHeader } from "@/components/page-header";
+import { Aviso, BTN, CARD, INPUT } from "@/components/ui";
+import { formatARS } from "@/lib/format";
+import {
+  lunesDe,
+  proyectar,
+  sumarDias,
+  type ChequeCaja,
+  type CobroSemana,
+  type GastoCaja,
+  type SaldoBanco,
+} from "@/lib/caja";
+import { getPerfil, puedeGestionar } from "@/lib/perfil";
+import { rangoSemana } from "@/lib/semanas";
+import { createClient } from "@/lib/supabase/server";
+import { guardarSaldo } from "./actions";
+
+const SEMANAS = 8;
+
+type Props = { searchParams: Promise<{ error?: string; ok?: string }> };
+
+function hoyBA(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date());
+}
+
+function fechaCorta(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y}`;
+}
+
+export default async function CajaPage({ searchParams }: Props) {
+  const sp = await searchParams;
+  const perfil = await getPerfil();
+  if (!puedeGestionar(perfil?.rol)) redirect("/insumos");
+
+  const hoy = hoyBA();
+  const hasta = sumarDias(hoy, SEMANAS * 7 + 7);
+  // Cuatro semanas anteriores al lunes actual, para estimar el cobro promedio.
+  const desdeCobros = sumarDias(lunesDe(hoy), -28);
+
+  const supabase = await createClient();
+  const [
+    { data: saldosData, error: errorSaldos },
+    { data: cobrosData },
+    { data: chequesData },
+    { data: gastosData },
+  ] = await Promise.all([
+    supabase.from("saldos_bancarios").select("banco, fecha, monto").order("fecha", { ascending: false }),
+    supabase.from("semanas_plataforma").select("semana_inicio, monto").eq("tipo", "cobro").gte("semana_inicio", desdeCobros),
+    supabase
+      .from("cheques")
+      .select("fecha_pago, monto, tipo")
+      .gte("fecha_pago", hoy)
+      .lte("fecha_pago", hasta)
+      .not("estado", "in", "(rechazado,anulado,cobrado)"),
+    supabase.from("gastos").select("fecha, monto").gte("fecha", hoy).lte("fecha", hasta),
+  ]);
+
+  const saldos = (saldosData ?? []) as SaldoBanco[];
+  const cobros: CobroSemana[] = ((cobrosData ?? []) as Array<{ semana_inicio: string; monto: number | string }>).map((c) => ({
+    semana: c.semana_inicio,
+    monto: Number(c.monto),
+  }));
+  const cheques = (chequesData ?? []) as ChequeCaja[];
+  const gastos = (gastosData ?? []) as GastoCaja[];
+  const bancos = [...new Set(saldos.map((s) => s.banco))].sort();
+
+  const proy = proyectar({ hoy, semanas: SEMANAS, saldos, cobros, cheques, gastos });
+  const sinSaldos = saldos.length === 0;
+
+  return (
+    <>
+      <PageHeader
+        title="Caja proyectada"
+        description="Cuánto dinero tendrías en los bancos, semana a semana, con lo que ya está cargado."
+      />
+
+      {sp.error && <div className="mb-6"><Aviso tipo="error">{sp.error}</Aviso></div>}
+      {sp.ok === "1" && <div className="mb-6"><Aviso tipo="ok">Saldo guardado.</Aviso></div>}
+      {errorSaldos && <div className="mb-6"><Aviso tipo="error">No se pudieron cargar los saldos.</Aviso></div>}
+      {sinSaldos && (
+        <div className="mb-6">
+          <Aviso tipo="info">Cargá el saldo de cada banco para que la proyección tenga un punto de partida.</Aviso>
+        </div>
+      )}
+
+      <section className="grid gap-4 sm:grid-cols-3">
+        <KpiCard label="Saldo de hoy" value={formatARS(proy.saldoInicial)} hint="Suma del último saldo de cada banco" />
+        <KpiCard
+          label="Saldo más bajo"
+          value={proy.minimo ? formatARS(proy.minimo.saldo) : "—"}
+          hint={proy.minimo ? `Semana del ${rangoSemana(proy.minimo.semana)}` : "Sin datos"}
+          tone={proy.minimo && proy.minimo.saldo < 0 ? "negative" : "default"}
+        />
+        <KpiCard
+          label="Primera semana en negativo"
+          value={proy.primerNegativo ? rangoSemana(proy.primerNegativo) : "Ninguna"}
+          hint={`En las próximas ${SEMANAS} semanas`}
+          tone={proy.primerNegativo ? "negative" : "default"}
+        />
+      </section>
+
+      <section className={`${CARD} mt-6 overflow-x-auto`}>
+        <h2 className="px-5 pt-5 text-sm font-semibold">Proyección por semana</h2>
+        <table className="mt-3 w-full min-w-[860px] text-sm">
+          <thead>
+            <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
+              <th className="px-5 py-3 font-medium">Semana</th>
+              <th className="py-3 text-right font-medium">Saldo inicial</th>
+              <th className="py-3 text-right font-medium">Cobros plataformas</th>
+              <th className="py-3 text-right font-medium">Cheques a cobrar</th>
+              <th className="py-3 text-right font-medium">Cheques a pagar</th>
+              <th className="py-3 text-right font-medium">Gastos</th>
+              <th className="px-5 py-3 text-right font-medium">Saldo final</th>
+            </tr>
+          </thead>
+          <tbody>
+            {proy.filas.map((f) => (
+              <tr key={f.semana} className="border-b border-line last:border-0">
+                <td className="px-5 py-3 font-medium">{rangoSemana(f.semana)}</td>
+                <td className={`py-3 text-right tabular-nums ${f.saldoInicial < 0 ? "text-negative" : ""}`}>{formatARS(f.saldoInicial)}</td>
+                <td className="py-3 text-right tabular-nums">
+                  {formatARS(f.cobros)}
+                  {f.cobrosEstimados && <span className="ml-2 text-xs text-ink-subtle">estimado</span>}
+                </td>
+                <td className="py-3 text-right tabular-nums">{formatARS(f.chequesCobro)}</td>
+                <td className="py-3 text-right tabular-nums">{formatARS(f.chequesPago)}</td>
+                <td className="py-3 text-right tabular-nums">{formatARS(f.gastos)}</td>
+                <td className={`px-5 py-3 text-right font-semibold tabular-nums ${f.saldoFinal < 0 ? "text-negative" : ""}`}>
+                  {formatARS(f.saldoFinal)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className={`${CARD} mt-6 p-5`}>
+        <h2 className="text-sm font-semibold">Qué supone esta proyección</h2>
+        <ul className="mt-3 space-y-1.5 text-sm text-ink-muted">
+          <li>Parte del último saldo cargado de cada banco. Lo anterior a hoy se asume ya reflejado en ese saldo.</li>
+          <li>Cobros de plataformas: la semana cargada en Cobros, o el promedio de las últimas 4 semanas si no hay carga.</li>
+          <li>Cheques: entran o salen en la semana de su fecha de pago. Rechazados, anulados y cobrados no cuentan.</li>
+          <li>Gastos: solo los que cargues con fecha futura. Los fijos mensuales hay que cargarlos por adelantado.</li>
+          <li>No incluye compras pagadas en efectivo o transferencia, porque hoy no tienen fecha de pago registrada.</li>
+        </ul>
+      </section>
+
+      <section className={`${CARD} mt-6 p-5`}>
+        <h2 className="text-sm font-semibold">Cargar saldo de un banco</h2>
+        <p className="mt-1 text-xs text-ink-subtle">Si ya cargaste ese banco en esa fecha, lo reemplaza.</p>
+        <form action={guardarSaldo} className="mt-4 grid gap-3 sm:grid-cols-4">
+          <label className="block">
+            <span className="text-xs font-medium text-ink-muted">Banco</span>
+            <input name="banco" list="bancos-cargados" required maxLength={60} className={`${INPUT} mt-1.5 w-full`} />
+            <datalist id="bancos-cargados">
+              {bancos.map((b) => <option key={b} value={b} />)}
+            </datalist>
+          </label>
+          <label className="block">
+            <span className="text-xs font-medium text-ink-muted">Fecha del saldo</span>
+            <input name="fecha" type="date" required defaultValue={hoy} className={`${INPUT} mt-1.5 w-full`} />
+          </label>
+          <label className="block">
+            <span className="text-xs font-medium text-ink-muted">Saldo</span>
+            <input name="monto" required inputMode="decimal" placeholder="Ej: 150000,50 o -20000" className={`${INPUT} mt-1.5 w-full`} />
+          </label>
+          <div className="flex items-end">
+            <button type="submit" className={`${BTN} w-full`}>Guardar saldo</button>
+          </div>
+        </form>
+
+        {saldos.length > 0 && (
+          <table className="mt-6 w-full text-sm">
+            <thead>
+              <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
+                <th className="py-2 font-medium">Banco</th>
+                <th className="py-2 font-medium">Fecha</th>
+                <th className="py-2 text-right font-medium">Saldo</th>
+              </tr>
+            </thead>
+            <tbody>
+              {saldos.slice(0, 12).map((s) => (
+                <tr key={`${s.banco}-${s.fecha}`} className="border-b border-line last:border-0">
+                  <td className="py-2">{s.banco}</td>
+                  <td className="py-2 tabular-nums">{fechaCorta(s.fecha)}</td>
+                  <td className={`py-2 text-right tabular-nums ${Number(s.monto) < 0 ? "text-negative" : ""}`}>{formatARS(s.monto)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </>
+  );
+}

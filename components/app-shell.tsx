@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   Boxes,
   ChartLine,
+  Landmark,
   LayoutDashboard,
   LogOut,
   Receipt,
@@ -34,6 +35,7 @@ const NAV = [
   { href: "/productos", label: "Productos y costos", icon: UtensilsCrossed, soloGestion: true },
   { href: "/ventas", label: "Ventas", icon: Store, soloGestion: true },
   { href: "/cobros", label: "Cobros", icon: Wallet, soloGestion: true },
+  { href: "/caja", label: "Caja proyectada", icon: Landmark, soloGestion: true },
   { href: "/metricas", label: "Métricas", icon: ChartLine, soloGestion: true },
 ];
 
