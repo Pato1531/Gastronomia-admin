@@ -90,12 +90,16 @@ export default async function ChequesPage({ searchParams }: Props) {
   let consulta = supabase
     .from("cheques")
     .select("id, banco, numero, monto, fecha_pago, estado, tipo, formato, marcas(nombre), proveedores(nombre)")
-    .gte("fecha_pago", desde)
-    .lt("fecha_pago", hasta)
     .order("fecha_pago")
     .order("created_at");
   if (marca) consulta = consulta.eq("marca_id", marca);
-  if (estado) consulta = consulta.eq("estado", estado);
+  // Los pendientes de aprobación se ven siempre, sin importar el mes: si no, se pierden.
+  if (estado) {
+    consulta = consulta.eq("estado", estado);
+    if (estado !== "pendiente_aprobacion") consulta = consulta.gte("fecha_pago", desde).lt("fecha_pago", hasta);
+  } else {
+    consulta = consulta.or(`and(fecha_pago.gte.${desde},fecha_pago.lt.${hasta}),estado.eq.pendiente_aprobacion`);
+  }
 
   const [
     { data: chequesData, error: errorLectura },
@@ -120,7 +124,10 @@ export default async function ChequesPage({ searchParams }: Props) {
   const marcas = (marcasData ?? []) as Array<{ id: string; nombre: string }>;
   const proveedores = (proveedoresData ?? []) as Array<{ id: string; nombre: string }>;
 
-  const vigentes = lista.filter((c) => c.estado !== "rechazado" && c.estado !== "anulado");
+  const delPeriodo = (c: Cheque) => c.fecha_pago >= desde && c.fecha_pago < hasta;
+  const vigentes = lista.filter(
+    (c) => delPeriodo(c) && c.estado !== "rechazado" && c.estado !== "anulado",
+  );
   const totalPeriodo = vigentes.reduce((s, c) => s + Number(c.monto), 0);
 
   const pendientes = (pendientesData ?? []) as Array<{ monto: number | string }>;
@@ -203,7 +210,10 @@ export default async function ChequesPage({ searchParams }: Props) {
               const opciones = ESTADOS_MANUALES.filter((e) => e !== c.estado);
               return (
                 <tr key={c.id} className="border-b border-line last:border-0">
-                  <td className="px-5 py-3 tabular-nums">{fechaCorta(c.fecha_pago)}</td>
+                  <td className="px-5 py-3 tabular-nums">
+                    {fechaCorta(c.fecha_pago)}
+                    {!delPeriodo(c) && <p className="text-xs text-ink-subtle">Otro período</p>}
+                  </td>
                   <td className="py-3">
                     <span className="font-medium">{c.banco}</span>
                     {c.numero && <span className="ml-2 text-ink-subtle">Nº {c.numero}</span>}

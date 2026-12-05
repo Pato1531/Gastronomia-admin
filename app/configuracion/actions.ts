@@ -50,8 +50,13 @@ export async function crearUsuario(formData: FormData) {
 
   // Sin perfil el usuario no puede usar la app: se deshace el alta para no dejar cuentas huérfanas.
   if (errorPerfil) {
-    await admin.auth.admin.deleteUser(data.user.id);
-    volver("No se pudo crear el perfil. Se revirtió el alta, probá de nuevo.");
+    console.error("crearUsuario: error al insertar perfil", errorPerfil);
+    const { error: errorBorrado } = await admin.auth.admin.deleteUser(data.user.id);
+    const motivo = errorPerfil.message ?? "sin detalle";
+    if (errorBorrado) {
+      volver(`No se pudo crear el perfil (${motivo}) y no se pudo revertir el alta. Revisá en Authentication el usuario ${email}.`);
+    }
+    volver(`No se pudo crear el perfil: ${motivo}. Se revirtió el alta.`);
   }
 
   revalidatePath("/configuracion");
