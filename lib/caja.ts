@@ -7,12 +7,21 @@
 //    de las últimas 4 semanas cargadas. Se asume que el cobro entra en la misma semana.
 //  · Cheques: entran o salen en la semana de su fecha de pago. Se excluyen rechazados y anulados.
 //  · Gastos: salen en la semana de su fecha. Los gastos que no se cargan por adelantado no aparecen.
-//  · Compras pagadas en efectivo o transferencia NO están incluidas: no hay fecha de pago registrada.
+//  · Compras pendientes (estado pendiente o parcial): salen en la semana de su vencimiento (fecha + plazo del
+//    proveedor), solo si la forma de pago es cuenta corriente, contado o transferencia. ECHEQ no se cuenta acá.
+//    Estado "parcial" se toma por el total: no hay monto pagado registrado.
+//  · Vencidas sin pagar: se asumen pagadas en la primera semana. Si ya están pagadas, marcarlas como pagadas.
 
 export type SaldoBanco = { banco: string; fecha: string; monto: number };
 export type CobroSemana = { semana: string; monto: number };
 export type ChequeCaja = { fecha_pago: string; monto: number; tipo: "pago" | "cobro" };
 export type GastoCaja = { fecha: string; monto: number };
+export type CompraCaja = {
+  fecha: string;
+  total: number;
+  forma_pago: string | null;
+  plazo_dias: number | null;
+};
 
 export type FilaSemana = {
   semana: string;
@@ -21,6 +30,7 @@ export type FilaSemana = {
   chequesCobro: number;
   chequesPago: number;
   gastos: number;
+  proveedores: number;
   saldoInicial: number;
   saldoFinal: number;
 };
@@ -30,7 +40,14 @@ export type Proyeccion = {
   filas: FilaSemana[];
   minimo: { semana: string; saldo: number } | null;
   primerNegativo: string | null;
+  /** Compras con vencimiento ya pasado y sin pagar. Se asume que salen en la primera semana. */
+  atrasadas: number;
+  /** Compras pendientes de un proveedor sin plazo cargado. No entran en la proyección. */
+  sinPlazo: number;
 };
+
+// Formas de pago que salen de caja. ECHEQ no: ya viene en la tabla de cheques.
+const FORMAS_DE_CAJA = ["cuenta_corriente", "contado", "transferencia"];
 
 export function lunesDe(iso: string): string {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -62,9 +79,29 @@ export function proyectar(args: {
   cobros: CobroSemana[];
   cheques: ChequeCaja[];
   gastos: GastoCaja[];
+  compras: CompraCaja[];
 }): Proyeccion {
-  const { hoy, semanas, saldos, cobros, cheques, gastos } = args;
+  const { hoy, semanas, saldos, cobros, cheques, gastos, compras } = args;
   const inicioActual = lunesDe(hoy);
+
+  // Compras pendientes: cada una sale en la semana de su vencimiento (fecha + plazo).
+  const proveedoresPorSemana = new Map<string, number>();
+  let atrasadas = 0;
+  let sinPlazo = 0;
+  for (const c of compras) {
+    if (!c.forma_pago || !FORMAS_DE_CAJA.includes(c.forma_pago)) continue;
+    if (c.plazo_dias === null) {
+      sinPlazo++;
+      continue;
+    }
+    const vencimiento = sumarDias(c.fecha, Number(c.plazo_dias));
+    if (vencimiento < hoy) {
+      atrasadas += Number(c.total);
+      continue;
+    }
+    const semanaVenc = lunesDe(vencimiento);
+    proveedoresPorSemana.set(semanaVenc, (proveedoresPorSemana.get(semanaVenc) ?? 0) + Number(c.total));
+  }
 
   // Cobros cargados por semana (ya sumados entre plataformas y segmentos).
   const cobrosPorSemana = new Map<string, number>();
@@ -103,9 +140,10 @@ export function proyectar(args: {
     const gastosSemana = gastos
       .filter((g) => enSemana(g.fecha))
       .reduce((s, g) => s + Number(g.monto), 0);
+    const proveedoresSemana = (proveedoresPorSemana.get(semana) ?? 0) + (i === 0 ? atrasadas : 0);
 
     const saldoInicialSemana = saldo;
-    saldo = saldo + cobrosSemana + chequesCobro - chequesPago - gastosSemana;
+    saldo = saldo + cobrosSemana + chequesCobro - chequesPago - gastosSemana - proveedoresSemana;
 
     if (saldo < 0 && primerNegativo === null) primerNegativo = semana;
     if (minimo === null || saldo < minimo.saldo) minimo = { semana, saldo };
@@ -117,10 +155,11 @@ export function proyectar(args: {
       chequesCobro,
       chequesPago,
       gastos: gastosSemana,
+      proveedores: proveedoresSemana,
       saldoInicial: saldoInicialSemana,
       saldoFinal: saldo,
     });
   }
 
-  return { saldoInicial, filas, minimo, primerNegativo };
+  return { saldoInicial, filas, minimo, primerNegativo, atrasadas, sinPlazo };
 }

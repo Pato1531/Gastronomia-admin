@@ -9,6 +9,7 @@ import {
   sumarDias,
   type ChequeCaja,
   type CobroSemana,
+  type CompraCaja,
   type GastoCaja,
   type SaldoBanco,
 } from "@/lib/caja";
@@ -46,6 +47,7 @@ export default async function CajaPage({ searchParams }: Props) {
     { data: cobrosData },
     { data: chequesData },
     { data: gastosData },
+    { data: comprasData },
   ] = await Promise.all([
     supabase.from("saldos_bancarios").select("banco, fecha, monto").order("fecha", { ascending: false }),
     supabase.from("semanas_plataforma").select("semana_inicio, monto").eq("tipo", "cobro").gte("semana_inicio", desdeCobros),
@@ -56,6 +58,11 @@ export default async function CajaPage({ searchParams }: Props) {
       .lte("fecha_pago", hasta)
       .not("estado", "in", "(rechazado,anulado,cobrado)"),
     supabase.from("gastos").select("fecha, monto").gte("fecha", hoy).lte("fecha", hasta),
+    // Sin filtro de fecha: las compras vencidas también salen en la primera semana.
+    supabase
+      .from("compras")
+      .select("fecha, total, proveedores(forma_pago, plazo_dias)")
+      .in("estado", ["pendiente", "parcial"]),
   ]);
 
   const saldos = (saldosData ?? []) as SaldoBanco[];
@@ -65,9 +72,21 @@ export default async function CajaPage({ searchParams }: Props) {
   }));
   const cheques = (chequesData ?? []) as ChequeCaja[];
   const gastos = (gastosData ?? []) as GastoCaja[];
+  const compras: CompraCaja[] = (
+    (comprasData ?? []) as unknown as Array<{
+      fecha: string;
+      total: number | string;
+      proveedores: { forma_pago: string | null; plazo_dias: number | null } | null;
+    }>
+  ).map((c) => ({
+    fecha: c.fecha,
+    total: Number(c.total),
+    forma_pago: c.proveedores?.forma_pago ?? null,
+    plazo_dias: c.proveedores?.plazo_dias ?? null,
+  }));
   const bancos = [...new Set(saldos.map((s) => s.banco))].sort();
 
-  const proy = proyectar({ hoy, semanas: SEMANAS, saldos, cobros, cheques, gastos });
+  const proy = proyectar({ hoy, semanas: SEMANAS, saldos, cobros, cheques, gastos, compras });
   const sinSaldos = saldos.length === 0;
 
   return (
@@ -83,6 +102,21 @@ export default async function CajaPage({ searchParams }: Props) {
       {sinSaldos && (
         <div className="mb-6">
           <Aviso tipo="info">Cargá el saldo de cada banco para que la proyección tenga un punto de partida.</Aviso>
+        </div>
+      )}
+      {proy.atrasadas > 0 && (
+        <div className="mb-6">
+          <Aviso tipo="error">
+            Hay compras vencidas por {formatARS(proy.atrasadas)} que siguen pendientes. Se restaron en la primera semana.
+            Si ya las pagaste, marcalas como pagadas en su detalle.
+          </Aviso>
+        </div>
+      )}
+      {proy.sinPlazo > 0 && (
+        <div className="mb-6">
+          <Aviso tipo="info">
+            {proy.sinPlazo} compra(s) de proveedores sin plazo cargado no entran en la proyección. Completalo en Proveedores.
+          </Aviso>
         </div>
       )}
 
@@ -113,6 +147,7 @@ export default async function CajaPage({ searchParams }: Props) {
               <th className="py-3 text-right font-medium">Cheques a cobrar</th>
               <th className="py-3 text-right font-medium">Cheques a pagar</th>
               <th className="py-3 text-right font-medium">Gastos</th>
+              <th className="py-3 text-right font-medium">Proveedores</th>
               <th className="px-5 py-3 text-right font-medium">Saldo final</th>
             </tr>
           </thead>
@@ -128,6 +163,7 @@ export default async function CajaPage({ searchParams }: Props) {
                 <td className="py-3 text-right tabular-nums">{formatARS(f.chequesCobro)}</td>
                 <td className="py-3 text-right tabular-nums">{formatARS(f.chequesPago)}</td>
                 <td className="py-3 text-right tabular-nums">{formatARS(f.gastos)}</td>
+                <td className="py-3 text-right tabular-nums">{formatARS(f.proveedores)}</td>
                 <td className={`px-5 py-3 text-right font-semibold tabular-nums ${f.saldoFinal < 0 ? "text-negative" : ""}`}>
                   {formatARS(f.saldoFinal)}
                 </td>
@@ -144,7 +180,8 @@ export default async function CajaPage({ searchParams }: Props) {
           <li>Cobros de plataformas: la semana cargada en Cobros, o el promedio de las últimas 4 semanas si no hay carga.</li>
           <li>Cheques: entran o salen en la semana de su fecha de pago. Rechazados, anulados y cobrados no cuentan.</li>
           <li>Gastos: solo los que cargues con fecha futura. Los fijos mensuales hay que cargarlos por adelantado.</li>
-          <li>No incluye compras pagadas en efectivo o transferencia, porque hoy no tienen fecha de pago registrada.</li>
+          <li>Proveedores: compras pendientes en cuenta corriente, contado o transferencia, en la semana de su vencimiento (fecha + plazo). Las de ECHEQ no se cuentan: ya están en cheques.</li>
+          <li>Compras con estado "parcial" se toman por el total, porque no hay monto pagado registrado.</li>
         </ul>
       </section>
 

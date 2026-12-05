@@ -5,8 +5,17 @@ type Valores = {
   cuit?: string | null;
   contacto?: string | null;
   condicion_pago?: string | null;
+  forma_pago?: string | null;
+  plazo_dias?: number | null;
   notas?: string | null;
 };
+
+const FORMAS: Array<[string, string]> = [
+  ["cuenta_corriente", "Cuenta corriente"],
+  ["contado", "Contado"],
+  ["transferencia", "Transferencia"],
+  ["echeq", "ECHEQ (se paga con cheques)"],
+];
 
 /** Campos compartidos entre el alta y la edición de proveedores. */
 export function ProveedorCampos({ valores = {} }: { valores?: Valores }) {
@@ -27,6 +36,17 @@ export function ProveedorCampos({ valores = {} }: { valores?: Valores }) {
       <label className="block sm:col-span-2">
         <span className="text-xs font-medium text-ink-muted">Condición de pago (opcional)</span>
         <input name="condicion_pago" maxLength={120} placeholder="Ej: 30 días fecha factura" defaultValue={valores.condicion_pago ?? ""} className={`${INPUT} mt-1.5 w-full`} />
+      </label>
+      <label className="block">
+        <span className="text-xs font-medium text-ink-muted">Forma de pago</span>
+        <select name="forma_pago" required defaultValue={valores.forma_pago ?? ""} className={`${INPUT} mt-1.5 w-full`}>
+          <option value="" disabled>Elegí una</option>
+          {FORMAS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+        </select>
+      </label>
+      <label className="block">
+        <span className="text-xs font-medium text-ink-muted">Plazo en días (solo cuenta corriente)</span>
+        <input name="plazo_dias" inputMode="numeric" maxLength={3} placeholder="Ej: 7" defaultValue={valores.plazo_dias ?? ""} className={`${INPUT} mt-1.5 w-full`} />
       </label>
       <label className="block sm:col-span-2">
         <span className="text-xs font-medium text-ink-muted">Notas (opcional)</span>

@@ -12,8 +12,12 @@ type Datos = {
   cuit: string | null;
   contacto: string | null;
   condicion_pago: string | null;
+  forma_pago: string;
+  plazo_dias: number | null;
   notas: string | null;
 };
+
+const FORMAS = ["cuenta_corriente", "contado", "transferencia", "echeq"];
 
 /** Valida el formulario. Devuelve el mensaje de error o los datos listos para la base. */
 function leerDatos(formData: FormData): Datos | string {
@@ -26,11 +30,26 @@ function leerDatos(formData: FormData): Datos | string {
   const campo = (clave: string, max: number) =>
     String(formData.get(clave) ?? "").trim().slice(0, max) || null;
 
+  // La caja usa forma y plazo para saber cuándo sale la plata. Por eso son obligatorios.
+  const formaPago = String(formData.get("forma_pago") ?? "");
+  if (!FORMAS.includes(formaPago)) return "Elegí la forma de pago.";
+
+  let plazoDias: number | null = null;
+  if (formaPago === "cuenta_corriente") {
+    const raw = String(formData.get("plazo_dias") ?? "").trim();
+    plazoDias = /^\d{1,3}$/.test(raw) ? Number(raw) : null;
+    if (plazoDias === null || plazoDias > 365) return "Cuenta corriente necesita el plazo en días (0 a 365).";
+  } else if (formaPago === "contado" || formaPago === "transferencia") {
+    plazoDias = 0;
+  }
+
   return {
     nombre,
     cuit: cuit || null,
     contacto: campo("contacto", 120),
     condicion_pago: campo("condicion_pago", 120),
+    forma_pago: formaPago,
+    plazo_dias: plazoDias,
     notas: campo("notas", 500),
   };
 }

@@ -25,14 +25,15 @@ export default async function ProveedorPage({ params, searchParams }: Props) {
   const supabase = await createClient();
   const { data } = await supabase
     .from("proveedores")
-    .select("id, nombre, cuit, contacto, condicion_pago, notas, activo")
+    .select("id, nombre, cuit, contacto, condicion_pago, forma_pago, plazo_dias, notas, activo")
     .eq("id", id)
     .maybeSingle();
 
   if (!data) notFound();
   const p = data as {
     id: string; nombre: string; cuit: string | null; contacto: string | null;
-    condicion_pago: string | null; notas: string | null; activo: boolean;
+    condicion_pago: string | null; forma_pago: string | null; plazo_dias: number | null;
+    notas: string | null; activo: boolean;
   };
 
   return (
