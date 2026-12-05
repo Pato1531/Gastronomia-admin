@@ -11,6 +11,7 @@ import {
   type CobroSemana,
   type CompraCaja,
   type GastoCaja,
+  type RegaliaCaja,
   type SaldoBanco,
 } from "@/lib/caja";
 import { getPerfil, puedeGestionar } from "@/lib/perfil";
@@ -24,6 +25,13 @@ type Props = { searchParams: Promise<{ error?: string; ok?: string }> };
 
 function hoyBA(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date());
+}
+
+const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+function rangoMesCorto(primerDia: string): string {
+  const [y, m] = primerDia.split("-");
+  return `${MESES_CORTOS[Number(m) - 1]} ${y}`;
 }
 
 function fechaCorta(iso: string): string {
@@ -40,6 +48,9 @@ export default async function CajaPage({ searchParams }: Props) {
   const hasta = sumarDias(hoy, SEMANAS * 7 + 7);
   // Cuatro semanas anteriores al lunes actual, para estimar el cobro promedio.
   const desdeCobros = sumarDias(lunesDe(hoy), -28);
+  // Regalías: ventas del mes anterior al primer vencimiento hasta el mes anterior al último.
+  const desdeVentas = `${hoy.slice(0, 7)}-01`;
+  const hastaVentas = `${hasta.slice(0, 7)}-01`;
 
   const supabase = await createClient();
   const [
@@ -48,6 +59,7 @@ export default async function CajaPage({ searchParams }: Props) {
     { data: chequesData },
     { data: gastosData },
     { data: comprasData },
+    { data: regaliasData },
   ] = await Promise.all([
     supabase.from("saldos_bancarios").select("banco, fecha, monto").order("fecha", { ascending: false }),
     supabase.from("semanas_plataforma").select("semana_inicio, monto").eq("tipo", "cobro").gte("semana_inicio", desdeCobros),
@@ -63,6 +75,11 @@ export default async function CajaPage({ searchParams }: Props) {
       .from("compras")
       .select("fecha, total, proveedores(forma_pago, plazo_dias)")
       .in("estado", ["pendiente", "parcial"]),
+    supabase
+      .from("v_margen_canal_mensual")
+      .select("periodo, empresa, regalia")
+      .gte("periodo", sumarDias(desdeVentas, -1).slice(0, 7) + "-01")
+      .lte("periodo", hastaVentas),
   ]);
 
   const saldos = (saldosData ?? []) as SaldoBanco[];
@@ -84,9 +101,18 @@ export default async function CajaPage({ searchParams }: Props) {
     forma_pago: c.proveedores?.forma_pago ?? null,
     plazo_dias: c.proveedores?.plazo_dias ?? null,
   }));
+  // Varias filas por empresa y mes (una por marca y canal): se suman.
+  const regaliasMapa = new Map<string, RegaliaCaja>();
+  for (const r of (regaliasData ?? []) as Array<{ periodo: string; empresa: string; regalia: number | string }>) {
+    const clave = `${r.periodo}|${r.empresa}`;
+    const previo = regaliasMapa.get(clave);
+    const monto = Number(r.regalia);
+    regaliasMapa.set(clave, { periodo: r.periodo, empresa: r.empresa, monto: (previo?.monto ?? 0) + monto });
+  }
+  const regalias = [...regaliasMapa.values()];
   const bancos = [...new Set(saldos.map((s) => s.banco))].sort();
 
-  const proy = proyectar({ hoy, semanas: SEMANAS, saldos, cobros, cheques, gastos, compras });
+  const proy = proyectar({ hoy, semanas: SEMANAS, saldos, cobros, cheques, gastos, compras, regalias });
   const sinSaldos = saldos.length === 0;
 
   return (
@@ -109,6 +135,21 @@ export default async function CajaPage({ searchParams }: Props) {
           <Aviso tipo="error">
             Hay compras vencidas por {formatARS(proy.atrasadas)} que siguen pendientes. Se restaron en la primera semana.
             Si ya las pagaste, marcalas como pagadas en su detalle.
+          </Aviso>
+        </div>
+      )}
+      {proy.regaliasSinVentas.length > 0 && (
+        <div className="mb-6">
+          <Aviso tipo="error">
+            Falta cargar las ventas de {proy.regaliasSinVentas.map((p) => rangoMesCorto(p)).join(", ")}. Sin esas ventas,
+            la regalía que vence en la proyección figura en cero. Cargalas en Ventas.
+          </Aviso>
+        </div>
+      )}
+      {proy.regaliasSinFecha.length > 0 && (
+        <div className="mb-6">
+          <Aviso tipo="error">
+            Hay regalías de {proy.regaliasSinFecha.join(", ")} sin día de pago definido. No entran en la proyección.
           </Aviso>
         </div>
       )}
@@ -138,7 +179,7 @@ export default async function CajaPage({ searchParams }: Props) {
 
       <section className={`${CARD} mt-6 overflow-x-auto`}>
         <h2 className="px-5 pt-5 text-sm font-semibold">Proyección por semana</h2>
-        <table className="mt-3 w-full min-w-[860px] text-sm">
+        <table className="mt-3 w-full min-w-[980px] text-sm">
           <thead>
             <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
               <th className="px-5 py-3 font-medium">Semana</th>
@@ -148,6 +189,7 @@ export default async function CajaPage({ searchParams }: Props) {
               <th className="py-3 text-right font-medium">Cheques a pagar</th>
               <th className="py-3 text-right font-medium">Gastos</th>
               <th className="py-3 text-right font-medium">Proveedores</th>
+              <th className="py-3 text-right font-medium">Regalías</th>
               <th className="px-5 py-3 text-right font-medium">Saldo final</th>
             </tr>
           </thead>
@@ -164,6 +206,7 @@ export default async function CajaPage({ searchParams }: Props) {
                 <td className="py-3 text-right tabular-nums">{formatARS(f.chequesPago)}</td>
                 <td className="py-3 text-right tabular-nums">{formatARS(f.gastos)}</td>
                 <td className="py-3 text-right tabular-nums">{formatARS(f.proveedores)}</td>
+                <td className="py-3 text-right tabular-nums">{formatARS(f.regalias)}</td>
                 <td className={`px-5 py-3 text-right font-semibold tabular-nums ${f.saldoFinal < 0 ? "text-negative" : ""}`}>
                   {formatARS(f.saldoFinal)}
                 </td>
@@ -182,6 +225,8 @@ export default async function CajaPage({ searchParams }: Props) {
           <li>Gastos: solo los que cargues con fecha futura. Los fijos mensuales hay que cargarlos por adelantado.</li>
           <li>Proveedores: compras pendientes en cuenta corriente, contado o transferencia, en la semana de su vencimiento (fecha + plazo). Las de ECHEQ no se cuentan: ya están en cheques.</li>
           <li>Compras con estado "parcial" se toman por el total, porque no hay monto pagado registrado.</li>
+          <li>Regalías: se pagan a un externo el mes siguiente a la venta. Panino (con Nino) el día 10 y Boom el día 20, con IVA incluido.</li>
+          <li>Comisiones de plataformas: ya están descontadas en Cobros, no se restan de nuevo.</li>
         </ul>
       </section>
 

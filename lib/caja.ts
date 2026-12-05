@@ -11,11 +11,16 @@
 //    proveedor), solo si la forma de pago es cuenta corriente, contado o transferencia. ECHEQ no se cuenta acá.
 //    Estado "parcial" se toma por el total: no hay monto pagado registrado.
 //  · Vencidas sin pagar: se asumen pagadas en la primera semana. Si ya están pagadas, marcarlas como pagadas.
+//  · Regalías: se pagan a un externo, el mes siguiente a la venta bruta. Panino (incluye Nino) el día 10 y
+//    Boom el día 20. Se restan en la semana del día de pago, con la regalía (ya con IVA) del mes anterior.
+//  · Comisiones de plataformas: ya vienen descontadas en Cobros, no se restan de nuevo.
 
 export type SaldoBanco = { banco: string; fecha: string; monto: number };
 export type CobroSemana = { semana: string; monto: number };
 export type ChequeCaja = { fecha_pago: string; monto: number; tipo: "pago" | "cobro" };
 export type GastoCaja = { fecha: string; monto: number };
+/** Regalía de un mes de ventas, por empresa (ya incluye IVA). periodo = primer día del mes de venta. */
+export type RegaliaCaja = { periodo: string; empresa: string; monto: number };
 export type CompraCaja = {
   fecha: string;
   total: number;
@@ -31,6 +36,7 @@ export type FilaSemana = {
   chequesPago: number;
   gastos: number;
   proveedores: number;
+  regalias: number;
   saldoInicial: number;
   saldoFinal: number;
 };
@@ -44,7 +50,16 @@ export type Proyeccion = {
   atrasadas: number;
   /** Compras pendientes de un proveedor sin plazo cargado. No entran en la proyección. */
   sinPlazo: number;
+  /** Meses de venta cuya regalía vence en la ventana pero no hay ventas cargadas. */
+  regaliasSinVentas: string[];
+  /** Empresas con regalía cargada pero sin día de pago definido. No entran en la proyección. */
+  regaliasSinFecha: string[];
 };
+
+/** Día del mes en que vence la regalía de las ventas del mes anterior, por empresa (columna empresa de margen). */
+export const VENCIMIENTO_REGALIA: Record<string, number> = { Panino: 10, Boom: 20 };
+
+export type VencimientoRegalia = { fecha: string; empresa: string; monto: number; periodoOrigen: string };
 
 // Formas de pago que salen de caja. ECHEQ no: ya viene en la tabla de cheques.
 const FORMAS_DE_CAJA = ["cuenta_corriente", "contado", "transferencia"];
@@ -72,6 +87,51 @@ export function saldoDeHoy(saldos: SaldoBanco[]): number {
   return [...ultimo.values()].reduce((acc, s) => acc + Number(s.monto), 0);
 }
 
+function primerDiaDelMes(iso: string): string {
+  return `${iso.slice(0, 7)}-01`;
+}
+
+function sumarMeses(primerDia: string, meses: number): string {
+  const d = new Date(`${primerDia}T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + meses);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Vencimientos de regalía dentro de la ventana [lunes de hoy, fin de la última semana]. */
+export function vencimientosRegalia(
+  hoy: string,
+  semanas: number,
+  regalias: RegaliaCaja[],
+): { vencimientos: VencimientoRegalia[]; periodosSinVentas: string[]; empresasSinFecha: string[] } {
+  const fin = sumarDias(lunesDe(hoy), semanas * 7 - 1);
+  const periodosCargados = new Set(regalias.map((r) => r.periodo));
+  const vencimientos: VencimientoRegalia[] = [];
+  const periodosSinVentas = new Set<string>();
+
+  for (let mes = primerDiaDelMes(hoy); mes <= fin; mes = sumarMeses(mes, 1)) {
+    const periodoOrigen = sumarMeses(mes, -1);
+    for (const [empresa, dia] of Object.entries(VENCIMIENTO_REGALIA)) {
+      const fecha = `${mes.slice(0, 8)}${String(dia).padStart(2, "0")}`;
+      if (fecha < hoy || fecha > fin) continue;
+      if (!periodosCargados.has(periodoOrigen)) periodosSinVentas.add(periodoOrigen);
+      const monto = regalias
+        .filter((r) => r.periodo === periodoOrigen && r.empresa === empresa)
+        .reduce((s, r) => s + Number(r.monto), 0);
+      vencimientos.push({ fecha, empresa, monto, periodoOrigen });
+    }
+  }
+
+  const empresasSinFecha = [
+    ...new Set(
+      regalias
+        .filter((r) => Number(r.monto) > 0 && VENCIMIENTO_REGALIA[r.empresa] === undefined)
+        .map((r) => r.empresa),
+    ),
+  ];
+
+  return { vencimientos, periodosSinVentas: [...periodosSinVentas].sort(), empresasSinFecha };
+}
+
 export function proyectar(args: {
   hoy: string;
   semanas: number;
@@ -80,9 +140,12 @@ export function proyectar(args: {
   cheques: ChequeCaja[];
   gastos: GastoCaja[];
   compras: CompraCaja[];
+  regalias?: RegaliaCaja[];
 }): Proyeccion {
   const { hoy, semanas, saldos, cobros, cheques, gastos, compras } = args;
+  const regalias = args.regalias ?? [];
   const inicioActual = lunesDe(hoy);
+  const venc = vencimientosRegalia(hoy, semanas, regalias);
 
   // Compras pendientes: cada una sale en la semana de su vencimiento (fecha + plazo).
   const proveedoresPorSemana = new Map<string, number>();
@@ -141,9 +204,12 @@ export function proyectar(args: {
       .filter((g) => enSemana(g.fecha))
       .reduce((s, g) => s + Number(g.monto), 0);
     const proveedoresSemana = (proveedoresPorSemana.get(semana) ?? 0) + (i === 0 ? atrasadas : 0);
+    const regaliasSemana = venc.vencimientos
+      .filter((v) => enSemana(v.fecha))
+      .reduce((s, v) => s + v.monto, 0);
 
     const saldoInicialSemana = saldo;
-    saldo = saldo + cobrosSemana + chequesCobro - chequesPago - gastosSemana - proveedoresSemana;
+    saldo = saldo + cobrosSemana + chequesCobro - chequesPago - gastosSemana - proveedoresSemana - regaliasSemana;
 
     if (saldo < 0 && primerNegativo === null) primerNegativo = semana;
     if (minimo === null || saldo < minimo.saldo) minimo = { semana, saldo };
@@ -156,10 +222,20 @@ export function proyectar(args: {
       chequesPago,
       gastos: gastosSemana,
       proveedores: proveedoresSemana,
+      regalias: regaliasSemana,
       saldoInicial: saldoInicialSemana,
       saldoFinal: saldo,
     });
   }
 
-  return { saldoInicial, filas, minimo, primerNegativo, atrasadas, sinPlazo };
+  return {
+    saldoInicial,
+    filas,
+    minimo,
+    primerNegativo,
+    atrasadas,
+    sinPlazo,
+    regaliasSinVentas: venc.periodosSinVentas,
+    regaliasSinFecha: venc.empresasSinFecha,
+  };
 }

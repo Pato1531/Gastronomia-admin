@@ -119,7 +119,7 @@ export default async function ResultadoPage({ searchParams }: Props) {
       destacada: true,
     },
     { etiqueta: "(−) Comisiones de plataformas", valores: valoresDe(comision), total: totalDe(comision), negativa: true },
-    { etiqueta: "(−) Regalías", valores: valoresDe(regalia), total: totalDe(regalia), negativa: true },
+    { etiqueta: "(−) Regalías (sobre la venta del mes)", valores: valoresDe(regalia), total: totalDe(regalia), negativa: true },
     {
       etiqueta: "Contribución",
       valores: new Map(columnas.map((c) => [c, contribucion.get(c)!] as const)),
@@ -237,7 +237,7 @@ export default async function ResultadoPage({ searchParams }: Props) {
         <ul className="mt-3 space-y-1.5 text-sm text-ink-muted">
           <li>Ingreso: venta bruta, igual que en Métricas. Como monotributistas no discriminamos IVA en ventas.</li>
           <li>Costo de mercadería: todas las compras cargadas en el mes. Una compra cargada tarde mueve el resultado de ese mes.</li>
-          <li>Comisiones y regalías: los porcentajes cargados en cada marca y canal. Se calculan sobre la venta bruta.</li>
+          <li>Comisiones y regalías: los porcentajes cargados en cada marca y canal. Se calculan sobre la venta bruta del mismo mes. La regalía se paga al mes siguiente, pero en el resultado figura en el mes de la venta. En la caja proyectada aparece en la fecha de pago.</li>
           <li>Gastos compartidos: van en la columna Compartido y no se reparten entre marcas.</li>
           <li>Cheques no se cuentan como gasto: el gasto ya está en la compra o en el gasto que se pagó con ese cheque.</li>
           <li>No incluye amortizaciones ni intereses bancarios, porque no están cargados.</li>
