@@ -5,10 +5,14 @@ import { Aviso, BTN, CARD } from "@/components/ui";
 import { formatARS } from "@/lib/format";
 import { getPerfil, puedeGestionar } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
+import { EncabezadoOrden } from "@/components/encabezado-orden";
+import { leerOrden, ordenar } from "@/lib/orden";
 
 type Props = {
-  searchParams: Promise<{ ok?: string; error?: string }>;
+  searchParams: Promise<{ ok?: string; error?: string; orden?: string; dir?: string }>;
 };
+
+const CLAVES_ORDEN = ["mes", "marca", "canal", "venta"] as const;
 
 type Fila = {
   periodo: string;
@@ -25,7 +29,9 @@ function mesDe(iso: string) {
 }
 
 export default async function VentasPage({ searchParams }: Props) {
-  const { ok, error } = await searchParams;
+  const sp = await searchParams;
+  const { ok, error } = sp;
+  const orden = leerOrden({ orden: sp.orden, dir: sp.dir }, CLAVES_ORDEN);
   const perfil = await getPerfil();
   if (!puedeGestionar(perfil?.rol)) redirect("/insumos");
 
@@ -36,6 +42,23 @@ export default async function VentasPage({ searchParams }: Props) {
     .order("periodo", { ascending: false })
     .limit(1000);
   const filas = (data ?? []) as unknown as Fila[];
+  const filasOrdenadas = ordenar(filas, orden, {
+    mes: (f) => f.periodo,
+    marca: (f) => f.marcas?.nombre ?? null,
+    canal: (f) => f.canales?.codigo ?? null,
+    venta: (f) => Number(f.monto_bruto),
+  });
+  const encabezado = (etiqueta: string, clave: (typeof CLAVES_ORDEN)[number], alinear: "left" | "right" = "left") => (
+    <EncabezadoOrden
+      etiqueta={etiqueta}
+      clave={clave}
+      activa={orden?.clave ?? null}
+      dir={orden?.dir ?? "asc"}
+      base="/ventas"
+      filtros={{}}
+      alinear={alinear}
+    />
+  );
 
   // Orden: mes más reciente primero, luego marca y canal.
   filas.sort((a, b) =>
@@ -64,10 +87,10 @@ export default async function VentasPage({ searchParams }: Props) {
         <table className="w-full min-w-[480px] text-sm">
           <thead>
             <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
-              <th className="px-5 py-3 font-medium">Mes</th>
-              <th className="py-3 font-medium">Marca</th>
-              <th className="py-3 font-medium">Canal</th>
-              <th className="px-5 py-3 text-right font-medium">Venta facturada</th>
+              <th className="px-5 py-3 font-medium">{encabezado("Mes", "mes")}</th>
+              <th className="py-3 font-medium">{encabezado("Marca", "marca")}</th>
+              <th className="py-3 font-medium">{encabezado("Canal", "canal")}</th>
+              <th className="px-5 py-3 text-right font-medium">{encabezado("Venta facturada", "venta", "right")}</th>
             </tr>
           </thead>
           <tbody>
@@ -78,7 +101,7 @@ export default async function VentasPage({ searchParams }: Props) {
                 </td>
               </tr>
             )}
-            {filas.map((f, n) => (
+            {filasOrdenadas.map((f, n) => (
               <tr key={n} className="border-b border-line last:border-0">
                 <td className="px-5 py-3 font-medium">{mesDe(f.periodo)}</td>
                 <td className="py-3 text-ink-muted">{f.marcas?.nombre ?? "—"}</td>

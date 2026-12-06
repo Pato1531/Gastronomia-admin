@@ -5,6 +5,8 @@ import { Aviso, BTN, BTN_GHOST, CARD, INPUT } from "@/components/ui";
 import { formatARS } from "@/lib/format";
 import { getPerfil, puedeGestionar } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
+import { EncabezadoOrden } from "@/components/encabezado-orden";
+import { leerOrden, ordenar } from "@/lib/orden";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ESTADOS: Record<string, string> = { pendiente: "Pendiente", parcial: "Pago parcial", pagada: "Pagada" };
@@ -15,7 +17,7 @@ const TONO: Record<string, string> = {
 };
 
 type Props = {
-  searchParams: Promise<{ mes?: string; anio?: string; marca?: string; estado?: string; ok?: string; error?: string }>;
+  searchParams: Promise<{ mes?: string; anio?: string; marca?: string; estado?: string; ok?: string; error?: string; orden?: string; dir?: string }>;
 };
 
 type Compra = {
@@ -37,8 +39,12 @@ function fechaCorta(iso: string): string {
   return `${d}/${m}/${y}`;
 }
 
+const CLAVES_ORDEN = ["fecha", "proveedor", "marca", "factura", "total", "estado"] as const;
+
 export default async function ComprasPage({ searchParams }: Props) {
   const sp = await searchParams;
+  const orden = leerOrden({ orden: sp.orden, dir: sp.dir }, CLAVES_ORDEN);
+  const filtrosUrl = Object.fromEntries(Object.entries({ mes: sp.mes ?? "", anio: sp.anio ?? "", marca: sp.marca ?? "", estado: sp.estado ?? "" }).filter(([, v]) => v));
   const perfil = await getPerfil();
   const gestion = puedeGestionar(perfil?.rol);
 
@@ -69,6 +75,25 @@ export default async function ComprasPage({ searchParams }: Props) {
   ]);
 
   const lista = (comprasData ?? []) as unknown as Compra[];
+  const listaOrdenada = ordenar(lista, orden, {
+    fecha: (c) => c.fecha,
+    proveedor: (c) => c.proveedores?.nombre ?? null,
+    marca: (c) => c.marcas?.nombre ?? null,
+    factura: (c) => c.numero_factura,
+    total: (c) => (gestion ? Number(c.total) : null),
+    estado: (c) => (gestion ? c.estado ?? null : null),
+  });
+  const encabezado = (etiqueta: string, clave: (typeof CLAVES_ORDEN)[number], alinear: "left" | "right" = "left") => (
+    <EncabezadoOrden
+      etiqueta={etiqueta}
+      clave={clave}
+      activa={orden?.clave ?? null}
+      dir={orden?.dir ?? "asc"}
+      base="/compras"
+      filtros={filtrosUrl}
+      alinear={alinear}
+    />
+  );
   const marcas = (marcasData ?? []) as Array<{ id: string; nombre: string }>;
   const pendientes = (pendientesData ?? []) as Array<{ total: number | string }>;
   const totalPeriodo = lista.reduce((s, c) => s + Number(c.total ?? 0), 0);
@@ -100,6 +125,8 @@ export default async function ComprasPage({ searchParams }: Props) {
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <form className="flex flex-wrap items-center gap-2">
+        {orden && <input type="hidden" name="orden" value={orden.clave} />}
+        {orden && <input type="hidden" name="dir" value={orden.dir} />}
           <input type="hidden" name="mes" value={String(mes)} />
           <input type="hidden" name="anio" value={String(anio)} />
           <select name="marca" defaultValue={marca} aria-label="Marca" className={INPUT}>
@@ -125,12 +152,12 @@ export default async function ComprasPage({ searchParams }: Props) {
         <table className="w-full min-w-[640px] text-sm">
           <thead>
             <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
-              <th className="px-5 py-3 font-medium">Fecha</th>
-              <th className="py-3 font-medium">Proveedor</th>
-              <th className="py-3 font-medium">Marca</th>
-              <th className="py-3 font-medium">Factura</th>
-              {gestion && <th className="py-3 text-right font-medium">Total</th>}
-              {gestion && <th className="py-3 font-medium">Pago</th>}
+              <th className="px-5 py-3 font-medium">{encabezado("Fecha", "fecha")}</th>
+              <th className="py-3 font-medium">{encabezado("Proveedor", "proveedor")}</th>
+              <th className="py-3 font-medium">{encabezado("Marca", "marca")}</th>
+              <th className="py-3 font-medium">{encabezado("Factura", "factura")}</th>
+              {gestion && <th className="py-3 text-right font-medium">{encabezado("Total", "total", "right")}</th>}
+              {gestion && <th className="py-3 font-medium">{encabezado("Pago", "estado")}</th>}
               <th className="px-5 py-3 text-right font-medium">Ver</th>
             </tr>
           </thead>
@@ -142,7 +169,7 @@ export default async function ComprasPage({ searchParams }: Props) {
                 </td>
               </tr>
             )}
-            {lista.map((c) => (
+            {listaOrdenada.map((c) => (
               <tr key={c.id} className="border-b border-line last:border-0">
                 <td className="px-5 py-3 tabular-nums">{fechaCorta(c.fecha)}</td>
                 <td className="py-3 font-medium">{c.proveedores?.nombre ?? "—"}</td>

@@ -7,6 +7,8 @@ import { formatARS } from "@/lib/format";
 import { getPerfil, puedeGestionar } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
 import { aprobarCheque, borrarCheque, cambiarEstado, crearCheque, marcarArmado } from "./actions";
+import { EncabezadoOrden } from "@/components/encabezado-orden";
+import { leerOrden, ordenar } from "@/lib/orden";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -37,6 +39,8 @@ type Props = {
     estado?: string;
     error?: string;
     ok?: string;
+    orden?: string;
+    dir?: string;
   }>;
 };
 
@@ -70,8 +74,12 @@ function fechaCorta(iso: string): string {
   return `${d}/${m}/${y}`;
 }
 
+const CLAVES_ORDEN = ["pago", "banco", "marca", "monto", "estado"] as const;
+
 export default async function ChequesPage({ searchParams }: Props) {
   const sp = await searchParams;
+  const orden = leerOrden({ orden: sp.orden, dir: sp.dir }, CLAVES_ORDEN);
+  const filtrosUrl = Object.fromEntries(Object.entries({ mes: sp.mes ?? "", anio: sp.anio ?? "", marca: sp.marca ?? "", estado: sp.estado ?? "" }).filter(([, v]) => v));
 
   const perfil = await getPerfil();
   if (!puedeGestionar(perfil?.rol)) redirect("/insumos");
@@ -122,6 +130,24 @@ export default async function ChequesPage({ searchParams }: Props) {
   ]);
 
   const lista = (chequesData ?? []) as unknown as Cheque[];
+  const listaOrdenada = ordenar(lista, orden, {
+    pago: (c) => c.fecha_pago,
+    banco: (c) => c.banco,
+    marca: (c) => c.marcas?.nombre ?? null,
+    monto: (c) => Number(c.monto),
+    estado: (c) => c.estado,
+  });
+  const encabezado = (etiqueta: string, clave: (typeof CLAVES_ORDEN)[number], alinear: "left" | "right" = "left") => (
+    <EncabezadoOrden
+      etiqueta={etiqueta}
+      clave={clave}
+      activa={orden?.clave ?? null}
+      dir={orden?.dir ?? "asc"}
+      base="/cheques"
+      filtros={filtrosUrl}
+      alinear={alinear}
+    />
+  );
   const marcas = (marcasData ?? []) as Array<{ id: string; nombre: string }>;
   const proveedores = (proveedoresData ?? []) as Array<{ id: string; nombre: string }>;
 
@@ -169,6 +195,8 @@ export default async function ChequesPage({ searchParams }: Props) {
       </section>
 
       <form className="mb-4 flex flex-wrap items-center gap-2">
+        {orden && <input type="hidden" name="orden" value={orden.clave} />}
+        {orden && <input type="hidden" name="dir" value={orden.dir} />}
         <input type="hidden" name="mes" value={String(mes)} />
         <input type="hidden" name="anio" value={String(anio)} />
         <select name="marca" defaultValue={marca} aria-label="Marca" className={INPUT}>
@@ -190,11 +218,11 @@ export default async function ChequesPage({ searchParams }: Props) {
         <table className="w-full min-w-[820px] text-sm">
           <thead>
             <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
-              <th className="px-5 py-3 font-medium">Pago</th>
-              <th className="py-3 font-medium">Banco y número</th>
-              <th className="py-3 font-medium">Marca y proveedor</th>
-              <th className="py-3 text-right font-medium">Monto</th>
-              <th className="py-3 font-medium">Estado</th>
+              <th className="px-5 py-3 font-medium">{encabezado("Pago", "pago")}</th>
+              <th className="py-3 font-medium">{encabezado("Banco y número", "banco")}</th>
+              <th className="py-3 font-medium">{encabezado("Marca y proveedor", "marca")}</th>
+              <th className="py-3 text-right font-medium">{encabezado("Monto", "monto", "right")}</th>
+              <th className="py-3 font-medium">{encabezado("Estado", "estado")}</th>
               <th className="px-5 py-3 text-right font-medium">Acciones</th>
             </tr>
           </thead>
@@ -206,7 +234,7 @@ export default async function ChequesPage({ searchParams }: Props) {
                 </td>
               </tr>
             )}
-            {lista.map((c) => {
+            {listaOrdenada.map((c) => {
               const pendiente = c.estado === "pendiente_aprobacion";
               const cerrado = c.estado === "anulado" || c.estado === "rechazado";
               const opciones = ESTADOS_MANUALES.filter((e) => e !== c.estado);

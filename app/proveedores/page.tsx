@@ -8,8 +8,12 @@ import { formatARS } from "@/lib/format";
 import { resumenPorProveedor, type ChequeResumen, type CompraResumen } from "@/lib/proveedores-resumen";
 import { crearProveedor } from "./actions";
 import { ProveedorCampos } from "./campos";
+import { EncabezadoOrden } from "@/components/encabezado-orden";
+import { leerOrden, ordenar } from "@/lib/orden";
 
-type Props = { searchParams: Promise<{ q?: string; error?: string; ok?: string }> };
+type Props = { searchParams: Promise<{ q?: string; error?: string; ok?: string; orden?: string; dir?: string }> };
+
+const CLAVES_ORDEN = ["proveedor", "cuit", "contacto", "condicion", "compras", "pendiente", "cheques"] as const;
 
 type Proveedor = {
   id: string;
@@ -26,7 +30,9 @@ function formatearCuit(cuit: string | null): string {
 }
 
 export default async function ProveedoresPage({ searchParams }: Props) {
-  const { q = "", error, ok } = await searchParams;
+  const { q = "", error, ok, orden: ordenParam, dir: dirParam } = await searchParams;
+  const orden = leerOrden({ orden: ordenParam, dir: dirParam }, CLAVES_ORDEN);
+  const filtrosUrl = Object.fromEntries(Object.entries({ q }).filter(([, v]) => v));
   const perfil = await getPerfil();
   const gestion = puedeGestionar(perfil?.rol);
 
@@ -53,6 +59,26 @@ export default async function ProveedoresPage({ searchParams }: Props) {
     (comprasData ?? []) as CompraResumen[],
     (chequesData ?? []) as ChequeResumen[],
   );
+  const proveedoresOrdenados = ordenar(proveedores, orden, {
+    proveedor: (p) => p.nombre,
+    cuit: (p) => p.cuit,
+    contacto: (p) => p.contacto,
+    condicion: (p) => p.condicion_pago,
+    compras: (p) => (gestion ? resumen.get(p.id)?.compras ?? null : null),
+    pendiente: (p) => (gestion ? resumen.get(p.id)?.pendiente ?? null : null),
+    cheques: (p) => (gestion ? resumen.get(p.id)?.chequesEmitidos ?? null : null),
+  });
+  const encabezado = (etiqueta: string, clave: (typeof CLAVES_ORDEN)[number], alinear: "left" | "right" = "left") => (
+    <EncabezadoOrden
+      etiqueta={etiqueta}
+      clave={clave}
+      activa={orden?.clave ?? null}
+      dir={orden?.dir ?? "asc"}
+      base="/proveedores"
+      filtros={filtrosUrl}
+      alinear={alinear}
+    />
+  );
   const colSpan = gestion ? 8 : 4;
 
   return (
@@ -73,6 +99,8 @@ export default async function ProveedoresPage({ searchParams }: Props) {
       </section>
 
       <form className="mb-4 flex flex-wrap items-center gap-2">
+        {orden && <input type="hidden" name="orden" value={orden.clave} />}
+        {orden && <input type="hidden" name="dir" value={orden.dir} />}
         <input name="q" defaultValue={q} placeholder="Buscar proveedor" className={`${INPUT} w-64`} />
         <button type="submit" className={BTN_GHOST}>Buscar</button>
       </form>
@@ -81,13 +109,13 @@ export default async function ProveedoresPage({ searchParams }: Props) {
         <table className={`w-full text-sm ${gestion ? "min-w-[960px]" : "min-w-[640px]"}`}>
           <thead>
             <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
-              <th className="px-5 py-3 font-medium">Proveedor</th>
-              <th className="py-3 font-medium">CUIT</th>
-              <th className="py-3 font-medium">Contacto</th>
-              <th className="py-3 font-medium">Condición de pago</th>
-              {gestion && <th className="py-3 text-right font-medium">Compras</th>}
-              {gestion && <th className="py-3 text-right font-medium">Pendiente</th>}
-              {gestion && <th className="py-3 text-right font-medium">Cheques emitidos</th>}
+              <th className="px-5 py-3 font-medium">{encabezado("Proveedor", "proveedor")}</th>
+              <th className="py-3 font-medium">{encabezado("CUIT", "cuit")}</th>
+              <th className="py-3 font-medium">{encabezado("Contacto", "contacto")}</th>
+              <th className="py-3 font-medium">{encabezado("Condición de pago", "condicion")}</th>
+              {gestion && <th className="py-3 text-right font-medium">{encabezado("Compras", "compras", "right")}</th>}
+              {gestion && <th className="py-3 text-right font-medium">{encabezado("Pendiente", "pendiente", "right")}</th>}
+              {gestion && <th className="py-3 text-right font-medium">{encabezado("Cheques emitidos", "cheques", "right")}</th>}
               {gestion && <th className="px-5 py-3 text-right font-medium">Ficha</th>}
             </tr>
           </thead>
@@ -99,7 +127,7 @@ export default async function ProveedoresPage({ searchParams }: Props) {
                 </td>
               </tr>
             )}
-            {proveedores.map((p) => (
+            {proveedoresOrdenados.map((p) => (
               <tr key={p.id} className="border-b border-line last:border-0">
                 <td className="px-5 py-3">
                   <span className="font-medium">{p.nombre}</span>

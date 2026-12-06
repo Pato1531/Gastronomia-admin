@@ -7,9 +7,11 @@ import { CATEGORIAS, MESES, mesActualBA, rangoMes } from "@/lib/gastos";
 import { getPerfil, puedeGestionar } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
 import { borrarGasto, crearGasto } from "./actions";
+import { EncabezadoOrden } from "@/components/encabezado-orden";
+import { leerOrden, ordenar } from "@/lib/orden";
 
 type Props = {
-  searchParams: Promise<{ anio?: string; mes?: string; ok?: string; error?: string }>;
+  searchParams: Promise<{ anio?: string; mes?: string; ok?: string; error?: string; orden?: string; dir?: string }>;
 };
 
 type Gasto = {
@@ -26,6 +28,8 @@ function fechaCorta(iso: string): string {
   const [y, m, d] = iso.split("-");
   return `${d}/${m}/${y}`;
 }
+
+const CLAVES_ORDEN = ["fecha", "concepto", "categoria", "marca", "monto"] as const;
 
 export default async function GastosPage({ searchParams }: Props) {
   const sp = await searchParams;
@@ -50,6 +54,26 @@ export default async function GastosPage({ searchParams }: Props) {
   ]);
 
   const gastos = (gastosData ?? []) as unknown as Gasto[];
+  const orden = leerOrden({ orden: sp.orden, dir: sp.dir }, CLAVES_ORDEN);
+  const filtrosUrl = { anio: String(anio), mes: String(mes) };
+  const gastosOrdenados = ordenar(gastos, orden, {
+    fecha: (g) => g.fecha,
+    concepto: (g) => g.concepto,
+    categoria: (g) => g.categoria,
+    marca: (g) => g.marcas?.nombre ?? "Compartido",
+    monto: (g) => Number(g.monto),
+  });
+  const encabezado = (etiqueta: string, clave: (typeof CLAVES_ORDEN)[number], alinear: "left" | "right" = "left") => (
+    <EncabezadoOrden
+      etiqueta={etiqueta}
+      clave={clave}
+      activa={orden?.clave ?? null}
+      dir={orden?.dir ?? "asc"}
+      base="/gastos"
+      filtros={filtrosUrl}
+      alinear={alinear}
+    />
+  );
   const marcas = (marcasData ?? []) as Array<{ id: string; nombre: string }>;
   const total = gastos.reduce((s, g) => s + Number(g.monto), 0);
   const compartidos = gastos.filter((g) => !g.marcas).reduce((s, g) => s + Number(g.monto), 0);
@@ -64,6 +88,8 @@ export default async function GastosPage({ searchParams }: Props) {
       />
 
       <form className="mb-6 flex flex-wrap items-center gap-2">
+        {orden && <input type="hidden" name="orden" value={orden.clave} />}
+        {orden && <input type="hidden" name="dir" value={orden.dir} />}
         <select name="mes" defaultValue={String(mes)} aria-label="Mes" className={INPUT}>
           {MESES.map((nombre, i) => <option key={nombre} value={i + 1}>{nombre}</option>)}
         </select>
@@ -88,11 +114,11 @@ export default async function GastosPage({ searchParams }: Props) {
         <table className="w-full min-w-[760px] text-sm">
           <thead>
             <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
-              <th className="px-5 py-3 font-medium">Fecha</th>
-              <th className="py-3 font-medium">Concepto</th>
-              <th className="py-3 font-medium">Categoría</th>
-              <th className="py-3 font-medium">Marca</th>
-              <th className="py-3 text-right font-medium">Monto</th>
+              <th className="px-5 py-3 font-medium">{encabezado("Fecha", "fecha")}</th>
+              <th className="py-3 font-medium">{encabezado("Concepto", "concepto")}</th>
+              <th className="py-3 font-medium">{encabezado("Categoría", "categoria")}</th>
+              <th className="py-3 font-medium">{encabezado("Marca", "marca")}</th>
+              <th className="py-3 text-right font-medium">{encabezado("Monto", "monto", "right")}</th>
               <th className="px-5 py-3 text-right font-medium">Acciones</th>
             </tr>
           </thead>
@@ -100,7 +126,7 @@ export default async function GastosPage({ searchParams }: Props) {
             {gastos.length === 0 && (
               <tr><td colSpan={6} className="px-5 py-10 text-center text-ink-muted">No hay gastos cargados este mes.</td></tr>
             )}
-            {gastos.map((g) => (
+            {gastosOrdenados.map((g) => (
               <tr key={g.id} className="border-b border-line last:border-0">
                 <td className="px-5 py-3 tabular-nums">{fechaCorta(g.fecha)}</td>
                 <td className="py-3">

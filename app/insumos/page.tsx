@@ -6,13 +6,17 @@ import { formatARS } from "@/lib/format";
 import { getPerfil, puedeGestionar } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
 import { actualizarCosto, crearInsumo } from "./actions";
+import { EncabezadoOrden } from "@/components/encabezado-orden";
+import { leerOrden, ordenar } from "@/lib/orden";
 
 const GRUPOS = ["Panino", "Boom"];
 const UNIDADES = ["kg", "litro", "unidad"];
 
 type Props = {
-  searchParams: Promise<{ grupo?: string; q?: string; error?: string; ok?: string }>;
+  searchParams: Promise<{ grupo?: string; q?: string; error?: string; ok?: string; orden?: string; dir?: string }>;
 };
+
+const CLAVES_ORDEN = ["insumo", "grupo", "unidad", "costo"] as const;
 
 type Fila = {
   id: string;
@@ -23,7 +27,9 @@ type Fila = {
 };
 
 export default async function InsumosPage({ searchParams }: Props) {
-  const { grupo = "", q = "", error, ok } = await searchParams;
+  const { grupo = "", q = "", error, ok, orden: ordenParam, dir: dirParam } = await searchParams;
+  const orden = leerOrden({ orden: ordenParam, dir: dirParam }, CLAVES_ORDEN);
+  const filtrosUrl = Object.fromEntries(Object.entries({ grupo, q }).filter(([, v]) => v));
   const perfil = await getPerfil();
   const gestion = puedeGestionar(perfil?.rol);
 
@@ -62,6 +68,24 @@ export default async function InsumosPage({ searchParams }: Props) {
     return `Compra ${dia}/${mes}/${anio}`;
   };
   const sinPrecio = filas.filter((f) => gestion && costoDe(f) === 0).length;
+
+  const filasOrdenadas = ordenar(filas, orden, {
+    insumo: (f) => f.nombre,
+    grupo: (f) => f.grupo,
+    unidad: (f) => f.unidad,
+    costo: (f) => (gestion ? costoDe(f) : null),
+  });
+  const encabezado = (etiqueta: string, clave: (typeof CLAVES_ORDEN)[number], alinear: "left" | "right" = "left") => (
+    <EncabezadoOrden
+      etiqueta={etiqueta}
+      clave={clave}
+      activa={orden?.clave ?? null}
+      dir={orden?.dir ?? "asc"}
+      base="/insumos"
+      filtros={filtrosUrl}
+      alinear={alinear}
+    />
+  );
   const colSpan = gestion ? 5 : 3;
 
   return (
@@ -89,6 +113,8 @@ export default async function InsumosPage({ searchParams }: Props) {
       )}
 
       <form className="mb-4 flex flex-wrap items-center gap-2">
+        {orden && <input type="hidden" name="orden" value={orden.clave} />}
+        {orden && <input type="hidden" name="dir" value={orden.dir} />}
         <select name="grupo" defaultValue={grupo} aria-label="Grupo" className={INPUT}>
           <option value="">Todos los grupos</option>
           {GRUPOS.map((g) => (
@@ -103,10 +129,10 @@ export default async function InsumosPage({ searchParams }: Props) {
         <table className="w-full min-w-[560px] text-sm">
           <thead>
             <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
-              <th className="px-5 py-3 font-medium">Insumo</th>
-              <th className="py-3 font-medium">Grupo</th>
-              <th className="py-3 font-medium">Unidad</th>
-              {gestion && <th className="py-3 text-right font-medium">Costo vigente</th>}
+              <th className="px-5 py-3 font-medium">{encabezado("Insumo", "insumo")}</th>
+              <th className="py-3 font-medium">{encabezado("Grupo", "grupo")}</th>
+              <th className="py-3 font-medium">{encabezado("Unidad", "unidad")}</th>
+              {gestion && <th className="py-3 text-right font-medium">{encabezado("Costo vigente", "costo", "right")}</th>}
               {gestion && <th className="px-5 py-3 text-right font-medium">Actualizar</th>}
             </tr>
           </thead>
@@ -118,7 +144,7 @@ export default async function InsumosPage({ searchParams }: Props) {
                 </td>
               </tr>
             )}
-            {filas.map((f) => (
+            {filasOrdenadas.map((f) => (
               <tr key={f.id} className="border-b border-line last:border-0">
                 <td className="px-5 py-3 font-medium">
                   {gestion ? (

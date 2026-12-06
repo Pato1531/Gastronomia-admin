@@ -2,6 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { KpiCard } from "@/components/kpi-card";
 import { PageHeader } from "@/components/page-header";
+import { EncabezadoOrden } from "@/components/encabezado-orden";
+import { leerOrden, ordenar } from "@/lib/orden";
 import { Aviso, BTN, BTN_GHOST, CARD, INPUT } from "@/components/ui";
 import { formatARS, formatPct } from "@/lib/format";
 import { getPerfil, puedeGestionar } from "@/lib/perfil";
@@ -11,8 +13,10 @@ import { crearProducto, guardarComision } from "./actions";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Props = {
-  searchParams: Promise<{ marca?: string; canal?: string; error?: string }>;
+  searchParams: Promise<{ marca?: string; canal?: string; error?: string; orden?: string; dir?: string }>;
 };
+
+const CLAVES_ORDEN = ["producto", "marca", "canal", "precio", "costo", "ingreso", "ganancia", "margen"] as const;
 
 type Margen = {
   producto_id: string;
@@ -49,7 +53,9 @@ function Etiqueta({ children, alerta = false }: { children: React.ReactNode; ale
 }
 
 export default async function ProductosPage({ searchParams }: Props) {
-  const { marca = "", canal = "", error } = await searchParams;
+  const { marca = "", canal = "", error, orden: ordenParam, dir: dirParam } = await searchParams;
+  const orden = leerOrden({ orden: ordenParam, dir: dirParam }, CLAVES_ORDEN);
+  const filtrosUrl = Object.fromEntries(Object.entries({ marca, canal }).filter(([, v]) => v));
 
   const perfil = await getPerfil();
   if (!puedeGestionar(perfil?.rol)) redirect("/insumos");
@@ -95,6 +101,28 @@ export default async function ProductosPage({ searchParams }: Props) {
     : null;
   const costoIncompleto = filas.filter((f) => f.sin_costo || incompletos.has(f.producto_id)).length;
 
+  const filasOrdenadas = ordenar(filas, orden, {
+    producto: (f) => f.producto,
+    marca: (f) => f.marca,
+    canal: (f) => f.canal,
+    precio: (f) => Number(f.precio_final),
+    costo: (f) => (f.sin_costo ? null : Number(f.costo_insumos)),
+    ingreso: (f) => Number(f.ingreso_neto),
+    ganancia: (f) => (f.sin_costo || f.ganancia === null ? null : Number(f.ganancia)),
+    margen: (f) => (f.sin_costo || f.margen_pct === null ? null : Number(f.margen_pct)),
+  });
+  const encabezado = (etiqueta: string, clave: (typeof CLAVES_ORDEN)[number], alinear: "left" | "right" = "left") => (
+    <EncabezadoOrden
+      etiqueta={etiqueta}
+      clave={clave}
+      activa={orden?.clave ?? null}
+      dir={orden?.dir ?? "asc"}
+      base="/productos"
+      filtros={filtrosUrl}
+      alinear={alinear}
+    />
+  );
+
   return (
     <>
       <PageHeader
@@ -121,6 +149,8 @@ export default async function ProductosPage({ searchParams }: Props) {
       </section>
 
       <form className="mb-4 flex flex-wrap items-center gap-2">
+        {orden && <input type="hidden" name="orden" value={orden.clave} />}
+        {orden && <input type="hidden" name="dir" value={orden.dir} />}
         <select name="marca" defaultValue={marca} aria-label="Marca" className={INPUT}>
           <option value="">Todas las marcas</option>
           {marcas.map((m) => (
@@ -140,14 +170,14 @@ export default async function ProductosPage({ searchParams }: Props) {
         <table className="w-full min-w-[800px] text-sm">
           <thead>
             <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
-              <th className="px-5 py-3 font-medium">Producto</th>
-              <th className="py-3 font-medium">Marca</th>
-              <th className="py-3 font-medium">Canal</th>
-              <th className="py-3 text-right font-medium">Precio</th>
-              <th className="py-3 text-right font-medium">Costo</th>
-              <th className="py-3 text-right font-medium">Ingreso neto</th>
-              <th className="py-3 text-right font-medium">Ganancia</th>
-              <th className="px-5 py-3 text-right font-medium">Margen</th>
+              <th className="px-5 py-3 font-medium">{encabezado("Producto", "producto")}</th>
+              <th className="py-3 font-medium">{encabezado("Marca", "marca")}</th>
+              <th className="py-3 font-medium">{encabezado("Canal", "canal")}</th>
+              <th className="py-3 text-right font-medium">{encabezado("Precio", "precio", "right")}</th>
+              <th className="py-3 text-right font-medium">{encabezado("Costo", "costo", "right")}</th>
+              <th className="py-3 text-right font-medium">{encabezado("Ingreso neto", "ingreso", "right")}</th>
+              <th className="py-3 text-right font-medium">{encabezado("Ganancia", "ganancia", "right")}</th>
+              <th className="px-5 py-3 text-right font-medium">{encabezado("Margen", "margen", "right")}</th>
             </tr>
           </thead>
           <tbody>
@@ -158,7 +188,7 @@ export default async function ProductosPage({ searchParams }: Props) {
                 </td>
               </tr>
             )}
-            {filas.map((f) => {
+            {filasOrdenadas.map((f) => {
               const sinDatos = f.sin_costo;
               const margenTono =
                 f.margen_pct === null ? "" : Number(f.margen_pct) >= 0 ? "text-positive" : "text-negative";
