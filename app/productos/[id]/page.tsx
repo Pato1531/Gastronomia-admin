@@ -107,9 +107,30 @@ export default async function ProductoPage({ params, searchParams }: Props) {
   const precioPorCanal = new Map(precios.map((p): [string, number | string] => [p.canal_id, p.precio]));
   const margenPorCanal = new Map(margenes.map((m): [string, Margen] => [m.canal, m]));
 
+  // Costo vigente de cada insumo (última compra, o costo manual si nunca se compró).
+  // Es el mismo que usan el costo de receta y el margen. El costo manual ya no se usa acá.
+  const idsLineas = lineas.map((l) => l.insumo_id);
+  const { data: vigentesData } = idsLineas.length > 0
+    ? await supabase
+        .from("v_insumo_costo_vigente")
+        .select("insumo_id, costo_unitario, ultima_compra")
+        .in("insumo_id", idsLineas)
+    : { data: [] as Array<{ insumo_id: string; costo_unitario: number | string | null; ultima_compra: string | null }> };
+  const vigentes = new Map(
+    ((vigentesData ?? []) as Array<{ insumo_id: string; costo_unitario: number | string | null; ultima_compra: string | null }>)
+      .map((v) => [v.insumo_id, v] as const),
+  );
+  const costoDeLinea = (l: Linea) => Number(vigentes.get(l.insumo_id)?.costo_unitario ?? 0);
+  const origenDeLinea = (l: Linea) => {
+    const fecha = vigentes.get(l.insumo_id)?.ultima_compra;
+    if (!fecha) return "costo manual";
+    const [anio, mes, dia] = fecha.split("-");
+    return `compra ${dia}/${mes}/${anio}`;
+  };
+
   const costo = Number(costoData?.costo ?? 0);
   const cantidadLineas = Number(costoData?.lineas_receta ?? 0);
-  const insumosSinPrecio = lineas.filter((l) => Number(l.insumos?.costo_unitario ?? 0) === 0).length;
+  const insumosSinPrecio = lineas.filter((l) => costoDeLinea(l) === 0).length;
 
   return (
     <>
@@ -208,7 +229,7 @@ export default async function ProductoPage({ params, searchParams }: Props) {
               </tr>
             )}
             {lineas.map((l) => {
-              const costoUnitario = Number(l.insumos?.costo_unitario ?? 0);
+              const costoUnitario = costoDeLinea(l);
               const costoLinea = Number(l.cantidad) * (1 + Number(l.merma_pct) / 100) * costoUnitario;
               const formId = `linea-${l.id}`;
               return (
@@ -238,7 +259,10 @@ export default async function ProductoPage({ params, searchParams }: Props) {
                       className={`${INPUT} w-20 text-right tabular-nums`}
                     />
                   </td>
-                  <td className="py-3 text-right tabular-nums">{formatARS(costoLinea)}</td>
+                  <td className="py-3 text-right tabular-nums">
+                    {formatARS(costoLinea)}
+                    <span className="block text-xs text-ink-subtle">{origenDeLinea(l)}</span>
+                  </td>
                   <td className="px-5 py-2">
                     <div className="flex items-center justify-end gap-2">
                       <form id={formId} action={actualizarLinea}>
