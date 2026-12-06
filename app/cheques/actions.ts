@@ -168,3 +168,22 @@ export async function borrarCheque(formData: FormData) {
   if (error) volver("No se pudo eliminar el cheque.");
   revalidatePath("/cheques");
 }
+
+/** Marca o desmarca un cheque como armado. Lo puede hacer cualquiera de la gestión. */
+export async function marcarArmado(formData: FormData) {
+  await exigirGestion();
+
+  const id = uuidDe(formData, "id");
+  if (!id) volver("Cheque no válido.");
+  const armado = formData.get("armado") === "true";
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("cheques")
+    .update({ armado })
+    .eq("id", id)
+    .neq("estado", "pendiente_aprobacion");
+
+  if (error) volver("No se pudo actualizar el armado.");
+  revalidatePath("/cheques");
+}

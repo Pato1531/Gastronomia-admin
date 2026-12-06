@@ -6,7 +6,7 @@ import { Aviso, BTN, BTN_GHOST, CARD, INPUT } from "@/components/ui";
 import { formatARS } from "@/lib/format";
 import { getPerfil, puedeGestionar } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
-import { aprobarCheque, borrarCheque, cambiarEstado, crearCheque } from "./actions";
+import { aprobarCheque, borrarCheque, cambiarEstado, crearCheque, marcarArmado } from "./actions";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -49,6 +49,7 @@ type Cheque = {
   estado: string;
   tipo: string;
   formato: string;
+  armado: boolean;
   marcas: { nombre: string } | null;
   proveedores: { nombre: string } | null;
 };
@@ -89,7 +90,7 @@ export default async function ChequesPage({ searchParams }: Props) {
 
   let consulta = supabase
     .from("cheques")
-    .select("id, banco, numero, monto, fecha_pago, estado, tipo, formato, marcas(nombre), proveedores(nombre)")
+    .select("id, banco, numero, monto, fecha_pago, estado, tipo, formato, armado, marcas(nombre), proveedores(nombre)")
     .order("fecha_pago")
     .order("created_at");
   if (marca) consulta = consulta.eq("marca_id", marca);
@@ -114,7 +115,7 @@ export default async function ChequesPage({ searchParams }: Props) {
     supabase.from("cheques").select("monto").eq("estado", "pendiente_aprobacion"),
     supabase
       .from("cheques")
-      .select("monto")
+      .select("monto, armado")
       .in("estado", ["emitido", "entregado"])
       .gte("fecha_pago", hoy)
       .lte("fecha_pago", sumarDias(hoy, 7)),
@@ -133,8 +134,9 @@ export default async function ChequesPage({ searchParams }: Props) {
   const pendientes = (pendientesData ?? []) as Array<{ monto: number | string }>;
   const montoPendiente = pendientes.reduce((s, c) => s + Number(c.monto), 0);
 
-  const proximos = (proximosData ?? []) as Array<{ monto: number | string }>;
+  const proximos = (proximosData ?? []) as Array<{ monto: number | string; armado: boolean }>;
   const montoProximos = proximos.reduce((s, c) => s + Number(c.monto), 0);
+  const proximosSinArmar = proximos.filter((c) => !c.armado).length;
 
   return (
     <>
@@ -162,7 +164,7 @@ export default async function ChequesPage({ searchParams }: Props) {
         <KpiCard
           label="Vencen en 7 días"
           value={formatARS(montoProximos)}
-          hint={`${proximos.length} cheque(s) emitidos o entregados`}
+          hint={`${proximos.length} cheque(s) emitidos o entregados · ${proximosSinArmar} sin armar`}
         />
       </section>
 
@@ -230,6 +232,11 @@ export default async function ChequesPage({ searchParams }: Props) {
                     <span className={`rounded px-2 py-0.5 text-xs font-medium ${TONO_ESTADO[c.estado] ?? ""}`}>
                       {ESTADOS[c.estado] ?? c.estado}
                     </span>
+                    {!pendiente && !cerrado && (
+                      <span className={`ml-2 text-xs ${c.armado ? "text-positive" : "font-medium text-negative"}`}>
+                        {c.armado ? "Armado" : "Pendiente de armado"}
+                      </span>
+                    )}
                   </td>
                   <td className="px-5 py-2">
                     <div className="flex items-center justify-end gap-2">
@@ -252,6 +259,13 @@ export default async function ChequesPage({ searchParams }: Props) {
                       )}
                       {pendiente && !esDueno && (
                         <span className="text-xs text-ink-subtle">Espera aprobación del dueño</span>
+                      )}
+                      {!pendiente && !cerrado && (
+                        <form action={marcarArmado}>
+                          <input type="hidden" name="id" value={c.id} />
+                          <input type="hidden" name="armado" value={c.armado ? "false" : "true"} />
+                          <button type="submit" className={BTN_GHOST}>{c.armado ? "Desmarcar armado" : "Marcar armado"}</button>
+                        </form>
                       )}
                       {!pendiente && !cerrado && (
                         <form action={cambiarEstado} className="flex items-center gap-2">
