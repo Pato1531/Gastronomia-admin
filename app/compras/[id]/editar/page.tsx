@@ -60,8 +60,19 @@ export default async function EditarCompraPage({ params, searchParams }: Props) 
     ajustes,
   };
 
+  // Insumos desactivados después de esta compra: si no aparecen en la lista, al guardar la línea se perdería.
+  // Se muestran igual, marcados como inactivos.
+  type InsumoOpcion = { id: string; nombre: string; unidad: string; grupo: string };
+  const activos = (insumos ?? []) as InsumoOpcion[];
+  const activosIds = new Set(activos.map((i) => i.id));
+  const faltantes = [...new Set(items.map((i) => i.insumo_id))].filter((iid) => !activosIds.has(iid));
+  const { data: inactivosData } = faltantes.length > 0
+    ? await supabase.from("insumos").select("id, nombre, unidad, grupo").in("id", faltantes)
+    : { data: [] as InsumoOpcion[] };
+  const inactivos = ((inactivosData ?? []) as InsumoOpcion[]).map((i) => ({ ...i, nombre: `${i.nombre} (inactivo)` }));
+
   const grupos = new Map<string, Array<{ id: string; nombre: string; unidad: string }>>();
-  for (const i of (insumos ?? []) as Array<{ id: string; nombre: string; unidad: string; grupo: string }>) {
+  for (const i of [...activos, ...inactivos]) {
     grupos.set(i.grupo, [...(grupos.get(i.grupo) ?? []), i]);
   }
 
