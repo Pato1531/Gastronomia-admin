@@ -96,7 +96,11 @@ export default async function ProductoPage({ params, searchParams }: Props) {
   // Las marcas Panino y Nino tienen grupo nulo en la base: usan el grupo Panino de los insumos.
   // Goat y La Rebozada no tienen grupo definido todavía: ven todos los insumos.
   const GRUPO_INSUMOS_POR_MARCA: Record<string, string> = { Panino: "Panino", Nino: "Panino" };
-  const grupoInsumos = marca?.grupo ?? GRUPO_INSUMOS_POR_MARCA[marca?.nombre ?? ""] ?? null;
+  // La Rebozada usa insumos de varios grupos (algunos compartidos con Panino): ve todos los activos.
+  const VEN_TODOS_LOS_INSUMOS = ["La Rebozada"];
+  const grupoInsumos = VEN_TODOS_LOS_INSUMOS.includes(marca?.nombre ?? "")
+    ? null
+    : marca?.grupo ?? GRUPO_INSUMOS_POR_MARCA[marca?.nombre ?? ""] ?? null;
 
   // Solo se ofrecen insumos del grupo de la marca que todavía no están en la receta.
   const enReceta = new Set(lineas.map((l) => l.insumo_id));
