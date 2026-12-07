@@ -1,10 +1,8 @@
 import { BTN } from "@/components/ui";
 import { formatARS } from "@/lib/format";
+import { MESES, mesActualBA, rangoMes } from "@/lib/gastos";
 import { createClient } from "@/lib/supabase/server";
 import { marcarArmadoAviso } from "@/app/armado/actions";
-
-// Cheques que vencen en estos días (o ya vencieron) y todavía no están armados.
-const DIAS_AVISO = 7;
 
 type Pendiente = {
   id: string;
@@ -15,30 +13,24 @@ type Pendiente = {
   marcas: { nombre: string } | null;
 };
 
-function hoyBA(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date());
-}
-
-function sumarDias(iso: string, dias: number): string {
-  const d = new Date(`${iso}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + dias);
-  return d.toISOString().slice(0, 10);
-}
 
 /**
  * Aviso bloqueante para el rol administrativa: no deja usar la app hasta marcar
- * como armados los cheques pendientes. Es un control de flujo, no de seguridad.
+ * como armados los cheques pendientes del mes en curso. Es un control de flujo, no de seguridad.
  */
 export async function AvisoArmado() {
+  const { anio, mes } = mesActualBA();
+  const { desde, hasta } = rangoMes(anio, mes);
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("cheques")
     .select("id, banco, numero, monto, fecha_pago, marcas(nombre)")
     .in("estado", ["emitido", "entregado"])
     .eq("armado", false)
-    .lte("fecha_pago", sumarDias(hoyBA(), DIAS_AVISO))
+    .gte("fecha_pago", desde)
+    .lt("fecha_pago", hasta)
     .order("fecha_pago")
-    .limit(50);
+    .limit(100);
 
   const lista = (data ?? []) as unknown as Pendiente[];
   if (error || lista.length === 0) return null;
@@ -56,8 +48,8 @@ export async function AvisoArmado() {
           Cheques pendientes de armado
         </h2>
         <p className="mt-1 text-sm text-ink-muted">
-          Hay {lista.length} {lista.length === 1 ? "cheque" : "cheques"} que vencen en los próximos {DIAS_AVISO} días
-          o ya vencieron y todavía no están armados. Marcá cada uno cuando esté armado para seguir usando la app.
+          Hay {lista.length} {lista.length === 1 ? "cheque" : "cheques"} de {MESES[mes - 1]} {anio} todavía sin armar.
+          Marcá cada uno cuando esté armado para seguir usando la app.
         </p>
 
         <ul className="mt-4 divide-y divide-line rounded-card border border-line">
