@@ -6,11 +6,11 @@ import { Aviso, BTN, BTN_GHOST, CARD, INPUT } from "@/components/ui";
 import { formatARS, formatNum } from "@/lib/format";
 import { getPerfil, puedeGestionar } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
-import { diasDelMes, estimarMes, mesActualAR, mesDeSemana, rangoSemana, type SemanaMes } from "@/lib/semanas";
-import { guardarSemana } from "./actions";
+import { diasDelMes, esLunes, estimarMes, mesActualAR, mesDeSemana, rangoSemana, type SemanaMes } from "@/lib/semanas";
+import { eliminarSemana, guardarSemana } from "./actions";
 
 type Props = {
-  searchParams: Promise<{ tipo?: string; ok?: string; error?: string }>;
+  searchParams: Promise<{ tipo?: string; ok?: string; error?: string; editar?: string }>;
 };
 
 type Fila = {
@@ -37,7 +37,7 @@ function etiquetaMes(mes: string) {
 }
 
 export default async function CobrosPage({ searchParams }: Props) {
-  const { tipo: tipoParam, ok, error } = await searchParams;
+  const { tipo: tipoParam, ok, error, editar: editarParam } = await searchParams;
   const perfil = await getPerfil();
   if (!puedeGestionar(perfil?.rol)) redirect("/insumos");
 
@@ -51,6 +51,20 @@ export default async function CobrosPage({ searchParams }: Props) {
     .order("semana_inicio", { ascending: false })
     .limit(2000);
   const filas = (data ?? []) as unknown as Fila[];
+
+  // Si viene ?editar=lunes, el formulario de arriba carga esa semana para corregirla.
+  const editar = /^\d{4}-\d{2}-\d{2}$/.test(editarParam ?? "") && esLunes(editarParam ?? "") ? (editarParam as string) : "";
+  const valoresEdicion: Record<string, string> = {};
+  if (editar) {
+    const { data: filaEdicion } = await supabase
+      .from("semanas_plataforma")
+      .select("segmento, monto, canales(codigo)")
+      .eq("tipo", tipo)
+      .eq("semana_inicio", editar);
+    for (const f of (filaEdicion ?? []) as unknown as Array<{ segmento: string; monto: number | string; canales: { codigo: string } | null }>) {
+      valoresEdicion[`${f.canales?.codigo}_${f.segmento}`] = String(Number(f.monto));
+    }
+  }
 
   // Agrupa por semana.
   const porSemana = new Map<string, Semana>();
@@ -106,20 +120,33 @@ export default async function CobrosPage({ searchParams }: Props) {
         </span>
       </div>
 
-      {ok && <div className="mb-6"><Aviso tipo="ok">Semana guardada ({ok} montos).</Aviso></div>}
+      {ok && (
+        <div className="mb-6">
+          <Aviso tipo="ok">
+            {ok === "eliminada" ? "Semana eliminada." : ok === "editada" ? "Semana actualizada." : `Semana guardada (${ok} montos).`}
+          </Aviso>
+        </div>
+      )}
       {error && <div className="mb-6"><Aviso tipo="error">{error}</Aviso></div>}
       {errorLectura && <div className="mb-6"><Aviso tipo="error">No se pudieron cargar las semanas.</Aviso></div>}
 
-      <section className={`${CARD} p-6`}>
-        <h2 className="text-sm font-semibold">Cargar semana</h2>
+      <section id="cargar" className={`${CARD} scroll-mt-6 p-6`}>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold">{editar ? `Editar semana ${rangoSemana(editar)}` : "Cargar semana"}</h2>
+          {editar && <Link href={`/cobros?tipo=${tipo}`} className={BTN_GHOST}>Cancelar</Link>}
+        </div>
         <p className="mt-1 text-xs text-ink-subtle">
-          Poné el lunes de la semana. Si un campo queda vacío no se toca lo que ya estaba cargado.
+          {editar
+            ? "Al guardar, la semana queda tal como la ves acá: un campo vacío pasa a cero."
+            : "Poné el lunes de la semana. Si un campo queda vacío no se toca lo que ya estaba cargado."}
         </p>
-        <form action={guardarSemana} className="mt-4 grid gap-3 sm:grid-cols-3">
+        <form key={editar || "nueva"} action={guardarSemana} className="mt-4 grid gap-3 sm:grid-cols-3">
           <input type="hidden" name="tipo" value={tipo} />
+          <input type="hidden" name="modo" value={editar ? "editar" : "nueva"} />
+          <input type="hidden" name="semana_original" value={editar} />
           <label className="block sm:col-span-3 sm:max-w-xs">
             <span className="text-xs font-medium text-ink-muted">Lunes de la semana</span>
-            <input type="date" name="semana" required className={`${INPUT} mt-1.5 w-full`} />
+            <input type="date" name="semana" required defaultValue={editar} className={`${INPUT} mt-1.5 w-full`} />
           </label>
           {[
             { name: "pedidosya_panino", label: "PedidosYa · Panino" },
@@ -129,11 +156,17 @@ export default async function CobrosPage({ searchParams }: Props) {
           ].map((c) => (
             <label key={c.name} className="block">
               <span className="text-xs font-medium text-ink-muted">{c.label}</span>
-              <input name={c.name} inputMode="decimal" placeholder="0" className={`${INPUT} mt-1.5 w-full text-right tabular-nums`} />
+              <input
+                name={c.name}
+                inputMode="decimal"
+                placeholder="0"
+                defaultValue={valoresEdicion[c.name]}
+                className={`${INPUT} mt-1.5 w-full text-right tabular-nums`}
+              />
             </label>
           ))}
           <div className="sm:col-span-3 flex justify-end">
-            <button type="submit" className={BTN}>Guardar semana</button>
+            <button type="submit" className={BTN}>{editar ? "Guardar cambios" : "Guardar semana"}</button>
           </div>
         </form>
       </section>
@@ -179,7 +212,7 @@ export default async function CobrosPage({ searchParams }: Props) {
 
       <section className={`${CARD} mt-6 overflow-x-auto`}>
         <h2 className="px-5 pt-5 text-sm font-semibold">Semanas</h2>
-        <table className="mt-3 w-full min-w-[760px] text-sm">
+        <table className="mt-3 w-full min-w-[900px] text-sm">
           <thead>
             <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
               <th className="px-5 py-3 font-medium">Semana</th>
@@ -188,11 +221,12 @@ export default async function CobrosPage({ searchParams }: Props) {
               <th className="py-3 text-right font-medium">Rappi · Panino</th>
               <th className="py-3 text-right font-medium">Rappi · Resto</th>
               <th className="px-5 py-3 text-right font-medium">Total</th>
+              <th className="px-5 py-3 text-right font-medium">Acciones</th>
             </tr>
           </thead>
           <tbody>
             {semanas.length === 0 && (
-              <tr><td colSpan={6} className="px-5 py-8 text-center text-ink-muted">Sin semanas.</td></tr>
+              <tr><td colSpan={7} className="px-5 py-8 text-center text-ink-muted">Sin semanas.</td></tr>
             )}
             {semanas.map((s) => (
               <tr key={s.lunes} className="border-b border-line last:border-0">
@@ -205,6 +239,24 @@ export default async function CobrosPage({ searchParams }: Props) {
                 <td className="py-3 text-right tabular-nums">{formatARS(s.rappiPanino)}</td>
                 <td className="py-3 text-right tabular-nums">{formatARS(s.rappiResto)}</td>
                 <td className="px-5 py-3 text-right font-semibold tabular-nums">{formatARS(s.total)}</td>
+                <td className="px-5 py-3 text-right">
+                  <div className="flex flex-col items-end gap-2">
+                    <div className="flex items-center gap-3">
+                      <Link href={`/cobros?tipo=${tipo}&editar=${s.lunes}#cargar`} className="text-xs font-medium text-petrol hover:underline">
+                        Editar
+                      </Link>
+                      <details>
+                        <summary className="cursor-pointer list-none text-xs font-medium text-negative hover:underline">Eliminar</summary>
+                        <form action={eliminarSemana} className="mt-2 flex items-center gap-3">
+                          <input type="hidden" name="tipo" value={tipo} />
+                          <input type="hidden" name="semana" value={s.lunes} />
+                          <span className="text-xs text-ink-muted">¿Borrar esta semana?</span>
+                          <button type="submit" className="text-xs font-semibold text-negative hover:underline">Sí, eliminar</button>
+                        </form>
+                      </details>
+                    </div>
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>

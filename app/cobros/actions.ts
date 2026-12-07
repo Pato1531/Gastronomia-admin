@@ -21,14 +21,23 @@ const CAMPOS = [
   { campo: "rappi_resto", canal: "rappi", segmento: "resto" },
 ] as const;
 
+/**
+ * Carga o edita una semana.
+ * - Alta (modo "nueva"): un campo vacío no toca lo que ya estaba cargado.
+ * - Edición (modo "editar"): el formulario reemplaza la semana. Un campo vacío queda en cero,
+ *   y si cambió el lunes, la semana original se borra después de guardar la nueva.
+ */
 export async function guardarSemana(formData: FormData) {
   await exigirGestion();
 
   const tipo = String(formData.get("tipo") ?? "");
   const semana = String(formData.get("semana") ?? "");
+  const editando = formData.get("modo") === "editar";
+  const original = String(formData.get("semana_original") ?? "");
 
   if (!["cobro", "venta"].includes(tipo)) volver("Elegí si es cobro o venta.", "cobro");
   if (!FECHA.test(semana) || !esLunes(semana)) volver("La fecha tiene que ser un lunes.", tipo);
+  if (editando && (!FECHA.test(original) || !esLunes(original))) volver("Semana original no válida.", tipo);
 
   const supabase = await createClient();
   const { data: canalesData, error: errorCanales } = await supabase
@@ -40,23 +49,88 @@ export async function guardarSemana(formData: FormData) {
   const idDe = new Map(((canalesData ?? []) as Array<{ id: string; codigo: string }>).map((c) => [c.codigo, c.id]));
 
   const filas: Array<{ tipo: string; semana_inicio: string; canal_id: string; segmento: string; monto: number }> = [];
+  const presentes = new Set<string>();
   for (const { campo, canal, segmento } of CAMPOS) {
     const raw = formData.get(campo);
-    if (String(raw ?? "").trim() === "") continue; // campo vacío: no se toca
+    if (String(raw ?? "").trim() === "") continue; // campo vacío: no se toca (alta) o queda en cero (edición)
     const monto = parseDecimal(raw, { min: 0, max: 1_000_000_000 });
     if (monto === null) volver(`Monto no válido en ${campo.replace("_", " ")}.`, tipo);
     const canalId = idDe.get(canal);
     if (!canalId) volver(`Falta el canal ${canal} en Canales.`, tipo);
     filas.push({ tipo, semana_inicio: semana, canal_id: canalId, segmento, monto });
+    presentes.add(`${canalId}|${segmento}`);
   }
 
-  if (filas.length === 0) volver("Cargá al menos un monto.", tipo);
+  if (filas.length === 0 && !editando) volver("Cargá al menos un monto.", tipo);
 
-  const { error } = await supabase
-    .from("semanas_plataforma")
-    .upsert(filas, { onConflict: "tipo,semana_inicio,canal_id,segmento" });
-  if (error) volver("No se pudo guardar la semana.", tipo);
+  if (editando && original !== semana) {
+    // No pisamos otra semana que ya tenga datos al mover el lunes.
+    const { data: destino, error: errorDestino } = await supabase
+      .from("semanas_plataforma")
+      .select("id")
+      .eq("tipo", tipo)
+      .eq("semana_inicio", semana)
+      .limit(1);
+    if (errorDestino) volver("No se pudo verificar la semana destino.", tipo);
+    if ((destino ?? []).length > 0) volver("Ya hay una semana cargada con ese lunes.", tipo);
+  }
+
+  if (filas.length > 0) {
+    const { error } = await supabase
+      .from("semanas_plataforma")
+      .upsert(filas, { onConflict: "tipo,semana_inicio,canal_id,segmento" });
+    if (error) volver("No se pudo guardar la semana.", tipo);
+  }
+
+  if (editando) {
+    // Borra los montos que el formulario dejó vacíos (quedan en cero).
+    const { data: existentes, error: errorExistentes } = await supabase
+      .from("semanas_plataforma")
+      .select("id, canal_id, segmento")
+      .eq("tipo", tipo)
+      .eq("semana_inicio", semana);
+    if (errorExistentes) volver("No se pudo leer la semana.", tipo);
+    const aBorrar = ((existentes ?? []) as Array<{ id: string; canal_id: string; segmento: string }>)
+      .filter((e) => !presentes.has(`${e.canal_id}|${e.segmento}`))
+      .map((e) => e.id);
+    if (aBorrar.length > 0) {
+      const { error } = await supabase.from("semanas_plataforma").delete().in("id", aBorrar);
+      if (error) volver("No se pudieron quitar los montos vacíos.", tipo);
+    }
+
+    // Si se cambió el lunes, la semana original se borra ahora que la nueva está guardada.
+    if (original !== semana) {
+      const { error } = await supabase
+        .from("semanas_plataforma")
+        .delete()
+        .eq("tipo", tipo)
+        .eq("semana_inicio", original);
+      if (error) volver("La semana se guardó con el lunes nuevo, pero no se pudo quitar la anterior.", tipo);
+    }
+  }
 
   revalidatePath("/cobros");
-  redirect(`/cobros?tipo=${tipo}&ok=${filas.length}`);
+  redirect(editando ? `/cobros?tipo=${tipo}&ok=editada` : `/cobros?tipo=${tipo}&ok=${filas.length}`);
+}
+
+/** Borra una semana completa (todas sus plataformas y segmentos) de cobros o ventas. */
+export async function eliminarSemana(formData: FormData) {
+  await exigirGestion();
+
+  const tipo = String(formData.get("tipo") ?? "");
+  const semana = String(formData.get("semana") ?? "");
+
+  if (!["cobro", "venta"].includes(tipo)) volver("Elegí si es cobro o venta.", "cobro");
+  if (!FECHA.test(semana)) volver("Semana no válida.", tipo);
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("semanas_plataforma")
+    .delete()
+    .eq("tipo", tipo)
+    .eq("semana_inicio", semana);
+  if (error) volver("No se pudo eliminar la semana.", tipo);
+
+  revalidatePath("/cobros");
+  redirect(`/cobros?tipo=${tipo}&ok=eliminada`);
 }
