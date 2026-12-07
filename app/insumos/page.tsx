@@ -9,7 +9,7 @@ import { actualizarCosto, crearInsumo } from "./actions";
 import { EncabezadoOrden } from "@/components/encabezado-orden";
 import { leerOrden, ordenar } from "@/lib/orden";
 
-const GRUPOS = ["Panino", "Boom"];
+const GRUPOS = ["Panino", "Boom", "La Rebozada"];
 const UNIDADES = ["kg", "litro", "unidad"];
 
 type Props = {

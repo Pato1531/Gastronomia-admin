@@ -6,7 +6,7 @@ import { exigirGestion } from "@/lib/perfil";
 import { parseDecimal } from "@/lib/numeros";
 import { createClient } from "@/lib/supabase/server";
 
-const GRUPOS = ["Panino", "Boom"];
+const GRUPOS = ["Panino", "Boom", "La Rebozada"];
 const UNIDADES = ["kg", "litro", "unidad"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

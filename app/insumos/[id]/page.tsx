@@ -82,6 +82,7 @@ export default async function EditarInsumoPage({ params, searchParams }: Props) 
             <select name="grupo" defaultValue={i.grupo} className={`${INPUT} mt-1.5 w-full`}>
               <option value="Panino">Panino</option>
               <option value="Boom">Boom</option>
+              <option value="La Rebozada">La Rebozada</option>
             </select>
           </label>
           <label className="block">
