@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/page-header";
 import { Aviso, BTN, BTN_GHOST, CARD, INPUT } from "@/components/ui";
 import { formatARS } from "@/lib/format";
 import { CATEGORIAS, MESES, mesActualBA, rangoMes } from "@/lib/gastos";
-import { getPerfil, puedeGestionar } from "@/lib/perfil";
+import { getPerfil, puedeVerFinanzas } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
 import { borrarGasto, crearGasto } from "./actions";
 import { EncabezadoOrden } from "@/components/encabezado-orden";
@@ -34,7 +34,8 @@ const CLAVES_ORDEN = ["fecha", "concepto", "categoria", "marca", "monto"] as con
 export default async function GastosPage({ searchParams }: Props) {
   const sp = await searchParams;
   const perfil = await getPerfil();
-  if (!puedeGestionar(perfil?.rol)) redirect("/insumos");
+  // Finanzas: solo dueño. La administrativa no las ve.
+  if (!puedeVerFinanzas(perfil?.rol)) redirect("/insumos");
 
   const actual = mesActualBA();
   const anio = /^\d{4}$/.test(sp.anio ?? "") ? Number(sp.anio) : actual.anio;

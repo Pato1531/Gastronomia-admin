@@ -37,10 +37,10 @@ const NAV = [
   { href: "/productos", label: "Productos y costos", icon: UtensilsCrossed, soloGestion: true },
   { href: "/ventas", label: "Ventas", icon: Store, soloGestion: true },
   { href: "/cobros", label: "Cobros", icon: Wallet, soloGestion: true },
-  { href: "/caja", label: "Caja proyectada", icon: Landmark, soloGestion: true },
-  { href: "/gastos", label: "Gastos", icon: Banknote, soloGestion: true },
-  { href: "/resultado", label: "Estado de resultado", icon: FileText, soloGestion: true },
-  { href: "/metricas", label: "Métricas", icon: ChartLine, soloGestion: true },
+  { href: "/caja", label: "Caja proyectada", icon: Landmark, soloGestion: true, soloDueno: true },
+  { href: "/gastos", label: "Gastos", icon: Banknote, soloGestion: true, soloDueno: true },
+  { href: "/resultado", label: "Estado de resultado", icon: FileText, soloGestion: true, soloDueno: true },
+  { href: "/metricas", label: "Métricas", icon: ChartLine, soloGestion: true, soloDueno: true },
 ];
 
 export function AppShell({
@@ -59,7 +59,10 @@ export function AppShell({
 
   // Mismo criterio que puedeGestionar() en lib/perfil.ts.
   const gestion = rol === "dueno" || rol === "administrativa";
-  const items = NAV.filter((item) => !item.soloGestion || gestion);
+  // Finanzas (caja, gastos, resultado, métricas): solo dueño. Mismo criterio que puedeVerFinanzas().
+  const items = NAV.filter(
+    (item) => (!item.soloGestion || gestion) && (!item.soloDueno || rol === "dueno"),
+  );
 
   const estaActivo = (href: string) =>
     href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);

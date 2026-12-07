@@ -29,6 +29,11 @@ export function puedeGestionar(rol: Rol | null | undefined) {
   return rol === "dueno" || rol === "administrativa";
 }
 
+/** Caja proyectada, Gastos, Estado de resultado y Métricas: solo dueño. */
+export function puedeVerFinanzas(rol: Rol | null | undefined) {
+  return rol === "dueno";
+}
+
 /** Para acciones del servidor: corta si el usuario no tiene perfil. */
 export async function exigirPerfil() {
   const perfil = await getPerfil();

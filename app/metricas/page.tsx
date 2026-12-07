@@ -3,7 +3,7 @@ import { KpiCard } from "@/components/kpi-card";
 import { PageHeader } from "@/components/page-header";
 import { Aviso, BTN_GHOST, CARD, INPUT } from "@/components/ui";
 import { formatARS, formatNum, formatPct } from "@/lib/format";
-import { getPerfil, puedeGestionar } from "@/lib/perfil";
+import { getPerfil, puedeVerFinanzas } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
 
 type Props = {
@@ -195,7 +195,8 @@ function Matriz({ titulo, filas, columnaDe }: {
 export default async function MetricasPage({ searchParams }: Props) {
   const { anio, marca = "", canal = "" } = await searchParams;
   const perfil = await getPerfil();
-  if (!puedeGestionar(perfil?.rol)) redirect("/insumos");
+  // Finanzas: solo dueño. La administrativa no las ve.
+  if (!puedeVerFinanzas(perfil?.rol)) redirect("/insumos");
 
   const anioActual = new Date().getFullYear();
   const anioElegido = /^\d{4}$/.test(anio ?? "") ? Number(anio) : anioActual;

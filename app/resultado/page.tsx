@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/page-header";
 import { Aviso, BTN_GHOST, CARD, INPUT } from "@/components/ui";
 import { formatARS, formatPct } from "@/lib/format";
 import { CATEGORIAS, MESES, mesActualBA, rangoMes } from "@/lib/gastos";
-import { getPerfil, puedeGestionar } from "@/lib/perfil";
+import { getPerfil, puedeVerFinanzas } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
 
 type Props = { searchParams: Promise<{ anio?: string; mes?: string }> };
@@ -36,7 +36,8 @@ type Fila = {
 export default async function ResultadoPage({ searchParams }: Props) {
   const sp = await searchParams;
   const perfil = await getPerfil();
-  if (!puedeGestionar(perfil?.rol)) redirect("/insumos");
+  // Finanzas: solo dueño. La administrativa no las ve.
+  if (!puedeVerFinanzas(perfil?.rol)) redirect("/insumos");
 
   const actual = mesActualBA();
   const anio = /^\d{4}$/.test(sp.anio ?? "") ? Number(sp.anio) : actual.anio;

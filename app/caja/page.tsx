@@ -14,7 +14,7 @@ import {
   type RegaliaCaja,
   type SaldoBanco,
 } from "@/lib/caja";
-import { getPerfil, puedeGestionar } from "@/lib/perfil";
+import { getPerfil, puedeVerFinanzas } from "@/lib/perfil";
 import { rangoSemana } from "@/lib/semanas";
 import { createClient } from "@/lib/supabase/server";
 import { guardarSaldo } from "./actions";
@@ -42,7 +42,8 @@ function fechaCorta(iso: string): string {
 export default async function CajaPage({ searchParams }: Props) {
   const sp = await searchParams;
   const perfil = await getPerfil();
-  if (!puedeGestionar(perfil?.rol)) redirect("/insumos");
+  // Finanzas: solo dueño. La administrativa no las ve.
+  if (!puedeVerFinanzas(perfil?.rol)) redirect("/insumos");
 
   const hoy = hoyBA();
   const hasta = sumarDias(hoy, SEMANAS * 7 + 7);
