@@ -11,6 +11,7 @@ type Pendiente = {
   monto: number | string;
   fecha_pago: string;
   marcas: { nombre: string } | null;
+  proveedores: { nombre: string; cuit: string | null } | null;
 };
 
 
@@ -24,7 +25,7 @@ export async function AvisoArmado() {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("cheques")
-    .select("id, banco, numero, monto, fecha_pago, marcas(nombre)")
+    .select("id, banco, numero, monto, fecha_pago, marcas(nombre), proveedores(nombre, cuit)")
     .in("estado", ["emitido", "entregado"])
     .eq("armado", false)
     .gte("fecha_pago", desde)
@@ -57,7 +58,12 @@ export async function AvisoArmado() {
             <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
               <div>
                 <p className="text-sm font-medium">
-                  {c.banco} · N° {c.numero}
+                  {c.banco}
+                  {c.numero ? ` · N° ${c.numero}` : ""}
+                </p>
+                <p className="text-sm text-ink-muted">
+                  {c.proveedores?.nombre ?? "Sin proveedor"}
+                  <span className="text-xs text-ink-subtle"> · CUIT {c.proveedores?.cuit ?? "sin cargar"}</span>
                 </p>
                 <p className="text-xs text-ink-subtle">
                   {c.marcas?.nombre ?? "Sin marca"} · vence {c.fecha_pago}
