@@ -35,7 +35,7 @@ type Margen = {
 type Comision = {
   marca_id: string;
   canal_id: string;
-  comision_total_pct: number | string;
+  comision_total_pct: number | string | null;
   marcas: { nombre: string } | null;
   canales: { codigo: string } | null;
 };
@@ -87,7 +87,26 @@ export default async function ProductosPage({ searchParams }: Props) {
   const { data: activosData } = await supabase.from("productos").select("id").eq("activo", true);
   const activos = new Set((activosData ?? []).map((p: { id: string }) => p.id));
   const filas = ((margenData ?? []) as unknown as Margen[]).filter((f) => activos.has(f.producto_id));
-  const comisiones = ((comisionesData ?? []) as unknown as Comision[]).sort((a, b) =>
+  // Se muestran todas las combinaciones de marca y canal activas. Las que no tienen fila
+  // todavía aparecen como "Sin cargar": guardarComision las crea al guardar.
+  const comisionPorClave = new Map(
+    ((comisionesData ?? []) as unknown as Comision[]).map((c) => [`${c.marca_id}|${c.canal_id}`, c] as const),
+  );
+  const combinaciones: Comision[] = [
+    ...((comisionesData ?? []) as unknown as Comision[]),
+    ...((marcasData ?? []) as Array<{ id: string; nombre: string }>).flatMap((m) =>
+      ((canalesData ?? []) as Array<{ id: string; codigo: string }>)
+        .filter((c) => !comisionPorClave.has(`${m.id}|${c.id}`))
+        .map((c) => ({
+          marca_id: m.id,
+          canal_id: c.id,
+          comision_total_pct: null,
+          marcas: { nombre: m.nombre },
+          canales: { codigo: c.codigo },
+        })),
+    ),
+  ];
+  const comisiones = combinaciones.sort((a, b) =>
     (a.marcas?.nombre ?? "").localeCompare(b.marcas?.nombre ?? "") ||
     (a.canales?.codigo ?? "").localeCompare(b.canales?.codigo ?? "")
   );
@@ -245,7 +264,8 @@ export default async function ProductosPage({ searchParams }: Props) {
                       <input
                         name="comision_total_pct"
                         inputMode="decimal"
-                        defaultValue={String(c.comision_total_pct).replace(".", ",")}
+                        placeholder="Sin cargar"
+                        defaultValue={c.comision_total_pct === null ? "" : String(c.comision_total_pct).replace(".", ",")}
                         aria-label={`Comisión de ${c.marcas?.nombre} en ${c.canales?.codigo}`}
                         className={`${INPUT} w-24 text-right tabular-nums`}
                       />
@@ -253,7 +273,7 @@ export default async function ProductosPage({ searchParams }: Props) {
                       <button type="submit" className={BTN_GHOST}>Guardar</button>
                     </form>
                   ) : (
-                    <p className="text-right tabular-nums">{formatPct(c.comision_total_pct)}</p>
+                    <p className="text-right tabular-nums">{c.comision_total_pct === null ? "Sin cargar" : formatPct(c.comision_total_pct)}</p>
                   )}
                 </td>
               </tr>
