@@ -353,7 +353,7 @@ export default async function ProductoPage({ params, searchParams }: Props) {
         <div className="border-b border-line px-5 py-4">
           <h2 className="text-sm font-semibold">Margen por canal</h2>
           <p className="mt-0.5 text-xs text-ink-muted">
-            Ingreso neto − regalía − comisión − costo de insumos = ganancia. Margen sobre ingreso neto.
+            Margen bruto = ingreso − costo de insumos, sobre ingreso (mismo criterio que Resumen y Métricas). Contribución = margen bruto − regalía − comisión.
           </p>
         </div>
         <table className="w-full min-w-[720px] text-sm">
@@ -365,8 +365,9 @@ export default async function ProductoPage({ params, searchParams }: Props) {
               <th className="py-3 text-right font-medium">Regalía</th>
               <th className="py-3 text-right font-medium">Comisión</th>
               <th className="py-3 text-right font-medium">Costo</th>
-              <th className="py-3 text-right font-medium">Ganancia</th>
-              <th className="px-5 py-3 text-right font-medium">Margen</th>
+              <th className="py-3 text-right font-medium">Margen bruto</th>
+              <th className="py-3 text-right font-medium">Margen bruto %</th>
+              <th className="px-5 py-3 text-right font-medium">Contribución</th>
             </tr>
           </thead>
           <tbody>
@@ -376,12 +377,13 @@ export default async function ProductoPage({ params, searchParams }: Props) {
                 return (
                   <tr key={c.id} className="border-b border-line last:border-0">
                     <td className="px-5 py-3 font-medium">{c.nombre}</td>
-                    <td colSpan={7} className="px-5 py-3 text-right text-ink-subtle">Sin precio cargado</td>
+                    <td colSpan={8} className="px-5 py-3 text-right text-ink-subtle">Sin precio cargado</td>
                   </tr>
                 );
               }
               const sinDatos = m.sin_costo;
-              const tono = m.margen_pct === null ? "" : Number(m.margen_pct) >= 0 ? "text-positive" : "text-negative";
+              const brutoPct = Number(m.ingreso_neto) > 0 ? ((Number(m.ingreso_neto) - Number(m.costo_insumos)) / Number(m.ingreso_neto)) * 100 : null;
+              const tono = brutoPct === null ? "" : brutoPct >= 0 ? "text-positive" : "text-negative";
               return (
                 <tr key={c.id} className="border-b border-line last:border-0">
                   <td className="px-5 py-3 font-medium">{c.nombre}</td>
@@ -390,10 +392,11 @@ export default async function ProductoPage({ params, searchParams }: Props) {
                   <td className="py-3 text-right tabular-nums">{formatARS(m.regalia)}</td>
                   <td className="py-3 text-right tabular-nums">{formatARS(m.comision)}</td>
                   <td className="py-3 text-right tabular-nums">{sinDatos ? "—" : formatARS(m.costo_insumos)}</td>
-                  <td className="py-3 text-right tabular-nums">{sinDatos ? "—" : formatARS(m.ganancia)}</td>
-                  <td className={`px-5 py-3 text-right font-medium tabular-nums ${tono}`}>
-                    {sinDatos ? "—" : formatPct(m.margen_pct)}
+                  <td className="py-3 text-right tabular-nums">{sinDatos ? "—" : formatARS(Number(m.ingreso_neto) - Number(m.costo_insumos))}</td>
+                  <td className={`py-3 text-right font-medium tabular-nums ${tono}`}>
+                    {sinDatos ? "—" : formatPct(brutoPct)}
                   </td>
+                  <td className="px-5 py-3 text-right tabular-nums">{sinDatos ? "—" : formatARS(m.ganancia)}</td>
                 </tr>
               );
             })}

@@ -28,7 +28,7 @@ type Resumen = {
   clave: string;
   ventas: number;
   ingresoCubierto: number;
-  ganancia: number;
+  bruto: number;
   costo: number;
   margen: number | null;
   sinCosto: number;
@@ -53,17 +53,20 @@ function resumir(filas: Fila[], claveDe: (f: Fila) => string): Resumen[] {
   for (const f of filas) {
     const clave = claveDe(f);
     const g = grupos.get(clave) ?? {
-      clave, ventas: 0, ingresoCubierto: 0, ganancia: 0, costo: 0,
+      clave, ventas: 0, ingresoCubierto: 0, bruto: 0, costo: 0,
       margen: null, sinCosto: 0, estimados: 0, meses: 0, periodos: new Set<string>(),
     };
     g.ventas += Number(f.ventas_brutas);
     g.periodos.add(f.periodo);
-    if (f.costo_asignado === null || f.ganancia === null) {
+    if (f.costo_asignado === null) {
       g.sinCosto += 1;
     } else {
-      g.ingresoCubierto += Number(f.ingreso_neto);
-      g.ganancia += Number(f.ganancia);
-      g.costo += Number(f.costo_asignado);
+      // Margen bruto = ingreso (venta bruta) − costo de mercadería (CMV).
+      const ingreso = Number(f.ingreso_neto);
+      const costo = Number(f.costo_asignado);
+      g.ingresoCubierto += ingreso;
+      g.bruto += ingreso - costo;
+      g.costo += costo;
       if (f.costo_fuente === "receta") g.estimados += 1;
     }
     grupos.set(clave, g);
@@ -72,7 +75,7 @@ function resumir(filas: Fila[], claveDe: (f: Fila) => string): Resumen[] {
     .map(({ periodos, ...g }) => ({
       ...g,
       meses: periodos.size,
-      margen: g.ingresoCubierto > 0 ? (g.ganancia / g.ingresoCubierto) * 100 : null,
+      margen: g.ingresoCubierto > 0 ? (g.bruto / g.ingresoCubierto) * 100 : null,
     }))
     .sort((a, b) => a.clave.localeCompare(b.clave));
 }
@@ -95,8 +98,8 @@ function Tabla({ titulo, columna, filas, consolidado, etiqueta }: {
             <th className="py-3 text-right font-medium">Meses</th>
             <th className="py-3 text-right font-medium">Venta facturada</th>
             <th className="py-3 text-right font-medium">Costo</th>
-            <th className="py-3 text-right font-medium">Ganancia</th>
-            <th className="px-5 py-3 text-right font-medium">Margen</th>
+            <th className="py-3 text-right font-medium">Margen bruto</th>
+            <th className="px-5 py-3 text-right font-medium">Margen %</th>
           </tr>
         </thead>
         <tbody>
@@ -109,7 +112,7 @@ function Tabla({ titulo, columna, filas, consolidado, etiqueta }: {
               <td className="py-3 text-right tabular-nums">{formatNum(f.meses)}</td>
               <td className="py-3 text-right tabular-nums">{formatARS(f.ventas)}</td>
               <td className="py-3 text-right tabular-nums">{formatARS(f.costo)}</td>
-              <td className={`py-3 text-right tabular-nums ${f.ganancia < 0 ? "text-negative" : ""}`}>{formatARS(f.ganancia)}</td>
+              <td className={`py-3 text-right tabular-nums ${f.bruto < 0 ? "text-negative" : ""}`}>{formatARS(f.bruto)}</td>
               <td className="px-5 py-3 text-right tabular-nums">
                 {formatPct(f.margen)}
                 {f.estimados > 0 && <span className="ml-2 text-xs text-ink-subtle">{f.estimados} estimadas</span>}
@@ -123,7 +126,7 @@ function Tabla({ titulo, columna, filas, consolidado, etiqueta }: {
               <td className="py-3 text-right tabular-nums">{formatNum(consolidado.meses)}</td>
               <td className="py-3 text-right tabular-nums">{formatARS(consolidado.ventas)}</td>
               <td className="py-3 text-right tabular-nums">{formatARS(consolidado.costo)}</td>
-              <td className="py-3 text-right tabular-nums">{formatARS(consolidado.ganancia)}</td>
+              <td className="py-3 text-right tabular-nums">{formatARS(consolidado.bruto)}</td>
               <td className="px-5 py-3 text-right tabular-nums">{formatPct(consolidado.margen)}</td>
             </tr>
           )}
@@ -269,12 +272,12 @@ export default async function MetricasPage({ searchParams }: Props) {
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard label="Venta facturada" value={formatARS(total?.ventas ?? 0)} hint={`Año ${anioElegido}`} />
         <KpiCard
-          label="Ganancia"
-          value={formatARS(total?.ganancia ?? 0)}
-          tone={(total?.ganancia ?? 0) < 0 ? "negative" : "positive"}
-          hint={total?.estimados ? `Incluye ${total.estimados} filas estimadas` : "Después de costo, comisión y regalía"}
+          label="Margen bruto"
+          value={formatARS(total?.bruto ?? 0)}
+          tone={(total?.bruto ?? 0) < 0 ? "negative" : "positive"}
+          hint={total?.estimados ? `Incluye ${total.estimados} filas estimadas` : "Venta bruta menos costo de mercadería"}
         />
-        <KpiCard label="Margen" value={formatPct(total?.margen ?? null)} hint="Sobre la venta bruta" />
+        <KpiCard label="Margen bruto %" value={formatPct(total?.margen ?? null)} hint="Sobre la venta bruta" />
         <KpiCard label="Meses con datos" value={formatNum(total?.meses ?? 0)} hint="Algunas marcas empezaron a mitad de año" />
       </section>
 

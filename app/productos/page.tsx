@@ -30,6 +30,7 @@ type Margen = {
   costo_insumos: number | string;
   ganancia: number | string | null;
   margen_pct: number | string | null;
+  margen_bruto_pct: number | null;
 };
 
 type Comision = {
@@ -86,7 +87,17 @@ export default async function ProductosPage({ searchParams }: Props) {
   const canales = (canalesData ?? []) as Array<{ id: string; codigo: string; nombre: string }>;
   const { data: activosData } = await supabase.from("productos").select("id").eq("activo", true);
   const activos = new Set((activosData ?? []).map((p: { id: string }) => p.id));
-  const filas = ((margenData ?? []) as unknown as Margen[]).filter((f) => activos.has(f.producto_id));
+  // Margen bruto = (ingreso − costo de insumos) ÷ ingreso. Es el mismo que en Resumen y Métricas.
+  const filas = ((margenData ?? []) as unknown as Margen[])
+    .filter((f) => activos.has(f.producto_id))
+    .map((f) => {
+      const ingreso = Number(f.ingreso_neto);
+      const bruto = ingreso - Number(f.costo_insumos);
+      return {
+        ...f,
+        margen_bruto_pct: f.sin_costo || ingreso <= 0 ? null : (bruto / ingreso) * 100,
+      };
+      });
   // Se muestran todas las combinaciones de marca y canal activas. Las que no tienen fila
   // todavía aparecen como "Sin cargar": guardarComision las crea al guardar.
   const comisionPorClave = new Map(
@@ -114,9 +125,9 @@ export default async function ProductosPage({ searchParams }: Props) {
     (sinPrecioData ?? []).map((r: { producto_id: string }) => r.producto_id)
   );
 
-  const conMargen = filas.filter((f) => !f.sin_costo && f.margen_pct !== null);
+  const conMargen = filas.filter((f) => !f.sin_costo && f.margen_bruto_pct !== null);
   const promedio = conMargen.length
-    ? conMargen.reduce((s, f) => s + Number(f.margen_pct), 0) / conMargen.length
+    ? conMargen.reduce((s, f) => s + Number(f.margen_bruto_pct), 0) / conMargen.length
     : null;
   const costoIncompleto = filas.filter((f) => f.sin_costo || incompletos.has(f.producto_id)).length;
 
@@ -128,7 +139,7 @@ export default async function ProductosPage({ searchParams }: Props) {
     costo: (f) => (f.sin_costo ? null : Number(f.costo_insumos)),
     ingreso: (f) => Number(f.ingreso_neto),
     ganancia: (f) => (f.sin_costo || f.ganancia === null ? null : Number(f.ganancia)),
-    margen: (f) => (f.sin_costo || f.margen_pct === null ? null : Number(f.margen_pct)),
+    margen: (f) => (f.sin_costo || f.margen_bruto_pct === null ? null : Number(f.margen_bruto_pct)),
   });
   const encabezado = (etiqueta: string, clave: (typeof CLAVES_ORDEN)[number], alinear: "left" | "right" = "left") => (
     <EncabezadoOrden
@@ -146,7 +157,7 @@ export default async function ProductosPage({ searchParams }: Props) {
     <>
       <PageHeader
         title="Productos y costos"
-        description="Costo de cada receta, precio por canal y margen. El margen se calcula sobre el precio de venta."
+        description="Costo de cada receta, precio por canal y margen. El margen bruto se calcula sobre el precio de venta."
         conPeriodo={false}
       />
 
@@ -155,7 +166,7 @@ export default async function ProductosPage({ searchParams }: Props) {
       <section className="mb-6 grid gap-4 sm:grid-cols-3">
         <KpiCard label="Productos con precio" value={String(filas.length)} hint="Por canal, con los filtros aplicados" />
         <KpiCard
-          label="Margen promedio"
+          label="Margen bruto promedio"
           value={promedio === null ? "—" : formatPct(promedio)}
           hint="Promedio simple por producto. No pondera por ventas."
         />
@@ -195,8 +206,8 @@ export default async function ProductosPage({ searchParams }: Props) {
               <th className="py-3 text-right font-medium">{encabezado("Precio", "precio", "right")}</th>
               <th className="py-3 text-right font-medium">{encabezado("Costo", "costo", "right")}</th>
               <th className="py-3 text-right font-medium">{encabezado("Ingreso neto", "ingreso", "right")}</th>
-              <th className="py-3 text-right font-medium">{encabezado("Ganancia", "ganancia", "right")}</th>
-              <th className="px-5 py-3 text-right font-medium">{encabezado("Margen", "margen", "right")}</th>
+              <th className="py-3 text-right font-medium">{encabezado("Contribución", "ganancia", "right")}</th>
+              <th className="px-5 py-3 text-right font-medium">{encabezado("Margen bruto", "margen", "right")}</th>
             </tr>
           </thead>
           <tbody>
@@ -210,7 +221,7 @@ export default async function ProductosPage({ searchParams }: Props) {
             {filasOrdenadas.map((f) => {
               const sinDatos = f.sin_costo;
               const margenTono =
-                f.margen_pct === null ? "" : Number(f.margen_pct) >= 0 ? "text-positive" : "text-negative";
+                f.margen_bruto_pct === null ? "" : f.margen_bruto_pct >= 0 ? "text-positive" : "text-negative";
               return (
                 <tr key={`${f.producto_id}-${f.canal}`} className="border-b border-line last:border-0">
                   <td className="px-5 py-3">
@@ -227,7 +238,7 @@ export default async function ProductosPage({ searchParams }: Props) {
                   <td className="py-3 text-right tabular-nums">{formatARS(f.ingreso_neto)}</td>
                   <td className="py-3 text-right tabular-nums">{sinDatos ? "—" : formatARS(f.ganancia)}</td>
                   <td className={`px-5 py-3 text-right font-medium tabular-nums ${margenTono}`}>
-                    {sinDatos ? "—" : formatPct(f.margen_pct)}
+                    {sinDatos ? "—" : formatPct(f.margen_bruto_pct)}
                   </td>
                 </tr>
               );
@@ -308,7 +319,7 @@ export default async function ProductosPage({ searchParams }: Props) {
       </section>
 
       <p className="mt-8 text-xs text-ink-subtle">
-        Ingreso neto = precio ÷ (1 + IVA de ventas). Regalía e IVA según cada marca. Margen = ganancia ÷ ingreso neto.
+        Ingreso = precio de venta (las marcas son monotributo, sin IVA discriminado). Margen bruto = (ingreso − costo de insumos) ÷ ingreso. Contribución = lo que queda después de regalía y comisión.
       </p>
     </>
   );
