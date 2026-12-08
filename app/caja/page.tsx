@@ -50,6 +50,8 @@ export default async function CajaPage({ searchParams }: Props) {
   const hasta = sumarDias(hoy, SEMANAS * 7 + 7);
   // Cuatro semanas anteriores al lunes actual, para estimar el cobro promedio.
   const desdeCobros = sumarDias(lunesDe(hoy), -28);
+  // Gastos pagados hace poco pueden estar después del último saldo: se traen los de los últimos 60 días.
+  const desdeGastos = sumarDias(hoy, -60);
   // Regalías: ventas del mes anterior al primer vencimiento hasta el mes anterior al último.
   const desdeVentas = `${hoy.slice(0, 7)}-01`;
   const hastaVentas = `${hasta.slice(0, 7)}-01`;
@@ -71,7 +73,11 @@ export default async function CajaPage({ searchParams }: Props) {
       .gte("fecha_pago", hoy)
       .lte("fecha_pago", hasta)
       .not("estado", "in", "(rechazado,anulado,cobrado)"),
-    supabase.from("gastos").select("fecha, monto").gte("fecha", hoy).lte("fecha", hasta),
+    supabase
+      .from("gastos")
+      .select("fecha, monto, pagado_fecha")
+      .lte("fecha", hasta)
+      .or(`pagado_fecha.is.null,pagado_fecha.gte.${desdeGastos}`),
     // Sin filtro de fecha: las compras vencidas también salen en la primera semana.
     supabase
       .from("compras")
@@ -85,6 +91,13 @@ export default async function CajaPage({ searchParams }: Props) {
   ]);
 
   const saldos = (saldosData ?? []) as SaldoBanco[];
+  const { data: recibidosData } = await supabase
+    .from("cobros_recibidos")
+    .select("semana_inicio, fecha, monto")
+    .gte("semana_inicio", desdeCobros);
+  const recibidos = ((recibidosData ?? []) as Array<{ semana_inicio: string; fecha: string; monto: number | string }>).map(
+    (r) => ({ semana: r.semana_inicio, fecha: r.fecha, monto: Number(r.monto) }),
+  );
   const cobros: CobroSemana[] = ((cobrosData ?? []) as Array<{ semana_inicio: string; monto: number | string }>).map((c) => ({
     semana: c.semana_inicio,
     monto: Number(c.monto),
@@ -114,7 +127,7 @@ export default async function CajaPage({ searchParams }: Props) {
   const regalias = [...regaliasMapa.values()];
   const bancos = [...new Set(saldos.map((s) => s.banco))].sort();
 
-  const proy = proyectar({ hoy, semanas: SEMANAS, saldos, cobros, cheques, gastos, compras, regalias });
+  const proy = proyectar({ hoy, semanas: SEMANAS, saldos, cobros, cheques, gastos, compras, regalias, recibidos });
   const sinSaldos = saldos.length === 0;
 
   return (
@@ -144,6 +157,13 @@ export default async function CajaPage({ searchParams }: Props) {
           </Aviso>
         </div>
       )}
+      {proy.gastosAtrasados > 0 && (
+        <div className="mb-6">
+          <Aviso tipo="error">
+            Hay gastos vencidos por {formatARS(proy.gastosAtrasados)} sin marcar como pagados. Se restaron en la primera semana. Si ya los pagaste, marcalos como pagados en Gastos.
+          </Aviso>
+        </div>
+      )}
       {proy.regaliasSinVentas.length > 0 && (
         <div className="mb-6">
           <Aviso tipo="error">
@@ -168,7 +188,7 @@ export default async function CajaPage({ searchParams }: Props) {
       )}
 
       <section className="grid gap-4 sm:grid-cols-3">
-        <KpiCard label="Saldo de hoy" value={formatARS(proy.saldoInicial)} hint="Suma del último saldo de cada banco" />
+        <KpiCard label="Saldo de hoy" value={formatARS(proy.saldoInicial)} hint="Último saldo más cobros recibidos y gastos pagados desde su fecha" />
         <KpiCard
           label="Saldo más bajo"
           value={proy.minimo ? formatARS(proy.minimo.saldo) : "—"}
@@ -226,7 +246,8 @@ export default async function CajaPage({ searchParams }: Props) {
         <h2 className="text-sm font-semibold">Qué supone esta proyección</h2>
         <ul className="mt-3 space-y-1.5 text-sm text-ink-muted">
           <li>Parte del último saldo cargado de cada banco. Lo anterior a hoy se asume ya reflejado en ese saldo.</li>
-          <li>Cobros de plataformas: la semana cargada en Cobros, o el promedio de las últimas 4 semanas si no hay carga. Solo cuenta la parte de la semana posterior al último saldo cargado.</li>
+          <li>Cobros de plataformas: la semana cargada en Cobros, o el promedio de las últimas 4 semanas si no hay carga. Una semana marcada como recibida no se cuenta de nuevo.</li>
+          <li>Saldo de hoy: último saldo cargado, más cobros recibidos y menos gastos pagados desde su fecha.</li>
           <li>Cheques: entran o salen en la semana de su fecha de pago. Rechazados, anulados y cobrados no cuentan.</li>
           <li>Gastos: solo los que cargues con fecha futura. Los fijos mensuales hay que cargarlos por adelantado.</li>
           <li>Proveedores: compras pendientes en cuenta corriente, contado o transferencia, en la semana de su vencimiento (fecha + plazo). Las de ECHEQ no se cuentan: ya están en cheques.</li>

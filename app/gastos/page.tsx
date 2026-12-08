@@ -6,7 +6,7 @@ import { formatARS } from "@/lib/format";
 import { CATEGORIAS, MESES, mesActualBA, rangoMes } from "@/lib/gastos";
 import { getPerfil, puedeVerFinanzas } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
-import { borrarGasto, crearGasto } from "./actions";
+import { borrarGasto, crearGasto, desmarcarGastoPagado, marcarGastoPagado } from "./actions";
 import { EncabezadoOrden } from "@/components/encabezado-orden";
 import { leerOrden, ordenar } from "@/lib/orden";
 
@@ -21,6 +21,7 @@ type Gasto = {
   categoria: string | null;
   monto: number | string;
   notas: string | null;
+  pagado_fecha: string | null;
   marcas: { nombre: string } | null;
 };
 
@@ -47,7 +48,7 @@ export default async function GastosPage({ searchParams }: Props) {
   const [{ data: gastosData, error: errorLectura }, { data: marcasData }] = await Promise.all([
     supabase
       .from("gastos")
-      .select("id, fecha, concepto, categoria, monto, notas, marcas(nombre)")
+      .select("id, fecha, concepto, categoria, monto, notas, pagado_fecha, marcas(nombre)")
       .gte("fecha", desde)
       .lt("fecha", hasta)
       .order("fecha", { ascending: false }),
@@ -138,6 +139,22 @@ export default async function GastosPage({ searchParams }: Props) {
                 <td className="py-3 text-ink-muted">{g.marcas?.nombre ?? "Compartido"}</td>
                 <td className="py-3 text-right tabular-nums">{formatARS(g.monto)}</td>
                 <td className="px-5 py-3 text-right">
+                  {g.pagado_fecha ? (
+                    <form action={desmarcarGastoPagado} className="mr-3 inline">
+                      <input type="hidden" name="id" value={g.id} />
+                      <input type="hidden" name="anio" value={String(anio)} />
+                      <input type="hidden" name="mes" value={String(mes)} />
+                      <span className="mr-2 text-xs text-positive">Pagado</span>
+                      <button type="submit" className="text-xs text-ink-muted hover:underline">Desmarcar</button>
+                    </form>
+                  ) : (
+                    <form action={marcarGastoPagado} className="mr-3 inline">
+                      <input type="hidden" name="id" value={g.id} />
+                      <input type="hidden" name="anio" value={String(anio)} />
+                      <input type="hidden" name="mes" value={String(mes)} />
+                      <button type="submit" className="text-xs font-medium text-petrol hover:underline">Marcar pagado</button>
+                    </form>
+                  )}
                   <form action={borrarGasto} className="inline">
                     <input type="hidden" name="id" value={g.id} />
                     <input type="hidden" name="anio" value={String(anio)} />

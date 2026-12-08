@@ -134,3 +134,51 @@ export async function eliminarSemana(formData: FormData) {
   revalidatePath("/cobros");
   redirect(`/cobros?tipo=${tipo}&ok=eliminada`);
 }
+
+function hoyBA(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date());
+}
+
+/** Marca una semana de cobros de plataformas como recibida. Guarda el total de la semana y la fecha en que se recibió. */
+export async function marcarCobroRecibido(formData: FormData) {
+  await exigirGestion();
+
+  const semana = String(formData.get("semana") ?? "");
+  if (!FECHA.test(semana) || !esLunes(semana)) volver("Semana no válida.", "cobro");
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("semanas_plataforma")
+    .select("monto")
+    .eq("tipo", "cobro")
+    .eq("semana_inicio", semana);
+  if (error) volver("No se pudo leer la semana.", "cobro");
+
+  const total = (data ?? []).reduce((s, r) => s + Number((r as { monto: number | string }).monto), 0);
+  if (total <= 0) volver("Esa semana no tiene cobros cargados.", "cobro");
+
+  const { error: errorGuardar } = await supabase
+    .from("cobros_recibidos")
+    .upsert({ semana_inicio: semana, fecha: hoyBA(), monto: total }, { onConflict: "semana_inicio" });
+  if (errorGuardar) volver("No se pudo marcar la semana como recibida.", "cobro");
+
+  revalidatePath("/cobros");
+  revalidatePath("/caja");
+  redirect("/cobros?tipo=cobro");
+}
+
+/** Quita la marca de recibido de una semana de cobros. */
+export async function desmarcarCobroRecibido(formData: FormData) {
+  await exigirGestion();
+
+  const semana = String(formData.get("semana") ?? "");
+  if (!FECHA.test(semana)) volver("Semana no válida.", "cobro");
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("cobros_recibidos").delete().eq("semana_inicio", semana);
+  if (error) volver("No se pudo quitar la marca de recibido.", "cobro");
+
+  revalidatePath("/cobros");
+  revalidatePath("/caja");
+  redirect("/cobros?tipo=cobro");
+}

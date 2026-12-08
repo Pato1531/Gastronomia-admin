@@ -7,7 +7,7 @@ import { formatARS, formatNum } from "@/lib/format";
 import { getPerfil, puedeGestionar } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
 import { diasDelMes, esLunes, estimarMes, mesActualAR, mesDeSemana, rangoSemana, type SemanaMes } from "@/lib/semanas";
-import { eliminarSemana, guardarSemana } from "./actions";
+import { desmarcarCobroRecibido, eliminarSemana, guardarSemana, marcarCobroRecibido } from "./actions";
 
 type Props = {
   searchParams: Promise<{ tipo?: string; ok?: string; error?: string; editar?: string }>;
@@ -81,6 +81,10 @@ export default async function CobrosPage({ searchParams }: Props) {
     s.total += monto;
     porSemana.set(f.semana_inicio, s);
   }
+  const { data: recibidosData } = await supabase.from("cobros_recibidos").select("semana_inicio, fecha, monto");
+  const recibidoPor = new Map(
+    ((recibidosData ?? []) as Array<{ semana_inicio: string; fecha: string; monto: number | string }>).map((r) => [r.semana_inicio, r] as const),
+  );
   const semanas = [...porSemana.values()].sort((a, b) => b.lunes.localeCompare(a.lunes));
 
   // Semanas por mes (cada semana cae en el mes donde está su jueves).
@@ -241,6 +245,21 @@ export default async function CobrosPage({ searchParams }: Props) {
                 <td className="px-5 py-3 text-right font-semibold tabular-nums">{formatARS(s.total)}</td>
                 <td className="px-5 py-3 text-right">
                   <div className="flex flex-col items-end gap-2">
+                    {tipo === "cobro" &&
+                      (recibidoPor.has(s.lunes) ? (
+                        <form action={desmarcarCobroRecibido} className="flex items-center gap-2">
+                          <input type="hidden" name="semana" value={s.lunes} />
+                          <span className="text-xs text-positive">
+                            Recibido el {recibidoPor.get(s.lunes)!.fecha.split("-").reverse().join("/")}
+                          </span>
+                          <button type="submit" className="text-xs text-ink-muted hover:underline">Desmarcar</button>
+                        </form>
+                      ) : (
+                        <form action={marcarCobroRecibido}>
+                          <input type="hidden" name="semana" value={s.lunes} />
+                          <button type="submit" className="text-xs font-medium text-petrol hover:underline">Marcar recibido</button>
+                        </form>
+                      ))}
                     <div className="flex items-center gap-3">
                       <Link href={`/cobros?tipo=${tipo}&editar=${s.lunes}#cargar`} className="text-xs font-medium text-petrol hover:underline">
                         Editar

@@ -68,3 +68,41 @@ export async function borrarGasto(formData: FormData) {
   revalidatePath("/resultado");
   volver(anio, mes, "ok=2");
 }
+
+function hoyBAGasto(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date());
+}
+
+/** Marca un gasto como pagado (la fecha es hoy). Caja lo resta del saldo de hoy. */
+export async function marcarGastoPagado(formData: FormData) {
+  await exigirGestion();
+  const anio = String(formData.get("anio") ?? "");
+  const mes = String(formData.get("mes") ?? "");
+  const id = String(formData.get("id") ?? "");
+  if (!UUID.test(id)) volver(anio, mes, `error=${encodeURIComponent("Gasto no válido.")}`);
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("gastos").update({ pagado_fecha: hoyBAGasto() }).eq("id", id);
+  if (error) volver(anio, mes, `error=${encodeURIComponent("No se pudo marcar el gasto como pagado.")}`);
+
+  revalidatePath("/gastos");
+  revalidatePath("/caja");
+  volver(anio, mes, "ok=2");
+}
+
+/** Quita la marca de pagado de un gasto. */
+export async function desmarcarGastoPagado(formData: FormData) {
+  await exigirGestion();
+  const anio = String(formData.get("anio") ?? "");
+  const mes = String(formData.get("mes") ?? "");
+  const id = String(formData.get("id") ?? "");
+  if (!UUID.test(id)) volver(anio, mes, `error=${encodeURIComponent("Gasto no válido.")}`);
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("gastos").update({ pagado_fecha: null }).eq("id", id);
+  if (error) volver(anio, mes, `error=${encodeURIComponent("No se pudo quitar la marca de pagado.")}`);
+
+  revalidatePath("/gastos");
+  revalidatePath("/caja");
+  volver(anio, mes, "ok=2");
+}

@@ -18,7 +18,9 @@
 export type SaldoBanco = { banco: string; fecha: string; monto: number };
 export type CobroSemana = { semana: string; monto: number };
 export type ChequeCaja = { fecha_pago: string; monto: number; tipo: "pago" | "cobro" };
-export type GastoCaja = { fecha: string; monto: number };
+export type GastoCaja = { fecha: string; monto: number; pagado_fecha?: string | null };
+/** Cobro de plataforma ya recibido. semana = lunes; fecha = día en que se marcó como recibido. */
+export type CobroRecibido = { semana: string; fecha: string; monto: number };
 /** Regalía de un mes de ventas, por empresa (ya incluye IVA). periodo = primer día del mes de venta. */
 export type RegaliaCaja = { periodo: string; empresa: string; monto: number };
 export type CompraCaja = {
@@ -48,6 +50,8 @@ export type Proyeccion = {
   primerNegativo: string | null;
   /** Compras con vencimiento ya pasado y sin pagar. Se asume que salen en la primera semana. */
   atrasadas: number;
+  /** Gastos con fecha anterior a hoy y sin marcar como pagados. Salen en la primera semana. */
+  gastosAtrasados: number;
   /** Compras pendientes de un proveedor sin plazo cargado. No entran en la proyección. */
   sinPlazo: number;
   /** Meses de venta cuya regalía vence en la ventana pero no hay ventas cargadas. */
@@ -151,6 +155,7 @@ export function proyectar(args: {
   gastos: GastoCaja[];
   compras: CompraCaja[];
   regalias?: RegaliaCaja[];
+  recibidos?: CobroRecibido[];
 }): Proyeccion {
   const { hoy, semanas, saldos, cobros, cheques, gastos, compras } = args;
   const regalias = args.regalias ?? [];
@@ -190,18 +195,23 @@ export function proyectar(args: {
     ? pasadas.reduce((s, [, m]) => s + m, 0) / pasadas.length
     : 0;
 
-  // Cobros: solo cuenta la parte de cada semana posterior al último saldo cargado (lo anterior ya está en el saldo).
+  const recibidos = args.recibidos ?? [];
+  const recibidosPorSemana = new Set(recibidos.map((r) => r.semana));
+  // Lo que ya pasó después del último saldo cargado: cobros recibidos y gastos pagados.
   const ultimoSaldo = saldos.reduce((m, s) => (s.fecha > m ? s.fecha : m), "");
-  const desdeCobros = ultimoSaldo && sumarDias(ultimoSaldo, 1) > hoy ? sumarDias(ultimoSaldo, 1) : hoy;
-  const fraccionCobros = (semana: string) => {
-    const fin = sumarDias(semana, 6);
-    const ini = semana > desdeCobros ? semana : desdeCobros;
-    if (ini > fin) return 0;
-    const dias = (Date.parse(fin) - Date.parse(ini)) / 86400000 + 1;
-    return Math.min(1, dias / 7);
-  };
+  const cobradoDesdeSaldo = recibidos
+    .filter((r) => r.fecha > ultimoSaldo)
+    .reduce((s, r) => s + Number(r.monto), 0);
+  const pagadoDesdeSaldo = gastos
+    .filter((g) => g.pagado_fecha && g.pagado_fecha > ultimoSaldo)
+    .reduce((s, g) => s + Number(g.monto), 0);
+  // Gastos sin pagar con fecha anterior a hoy: se asumen atrasados y salen en la primera semana.
+  let gastosAtrasados = 0;
+  for (const g of gastos) {
+    if (!g.pagado_fecha && g.fecha < hoy) gastosAtrasados += Number(g.monto);
+  }
 
-  let saldo = saldoDeHoy(saldos);
+  let saldo = saldoDeHoy(saldos) + cobradoDesdeSaldo - pagadoDesdeSaldo;
   const saldoInicial = saldo;
   const filas: FilaSemana[] = [];
   let minimo: Proyeccion["minimo"] = null;
@@ -213,7 +223,8 @@ export function proyectar(args: {
     const enSemana = (f: string) => f >= hoy && f >= semana && f <= fin;
 
     const cargado = cobrosPorSemana.get(semana);
-    const cobrosSemana = (cargado ?? promedioCobros) * fraccionCobros(semana);
+    // Una semana ya recibida no se cuenta de nuevo: su plata ya está en el saldo de hoy o en un saldo anterior.
+    const cobrosSemana = recibidosPorSemana.has(semana) ? 0 : (cargado ?? promedioCobros);
 
     const chequesCobro = cheques
       .filter((c) => c.tipo === "cobro" && enSemana(c.fecha_pago))
@@ -221,9 +232,10 @@ export function proyectar(args: {
     const chequesPago = cheques
       .filter((c) => c.tipo === "pago" && enSemana(c.fecha_pago))
       .reduce((s, c) => s + Number(c.monto), 0);
-    const gastosSemana = gastos
-      .filter((g) => enSemana(g.fecha))
-      .reduce((s, g) => s + Number(g.monto), 0);
+    const gastosSemana =
+      gastos
+        .filter((g) => !g.pagado_fecha && enSemana(g.fecha))
+        .reduce((s, g) => s + Number(g.monto), 0) + (i === 0 ? gastosAtrasados : 0);
     const proveedoresSemana = (proveedoresPorSemana.get(semana) ?? 0) + (i === 0 ? atrasadas : 0);
     const regaliasSemana = venc.vencimientos
       .filter((v) => enSemana(v.fecha))
@@ -255,6 +267,7 @@ export function proyectar(args: {
     minimo,
     primerNegativo,
     atrasadas,
+    gastosAtrasados,
     sinPlazo,
     regaliasSinVentas: venc.periodosSinVentas,
     regaliasSinFecha: venc.empresasSinFecha,
