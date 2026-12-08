@@ -2,6 +2,7 @@ import Link from "next/link";
 import { KpiCard } from "@/components/kpi-card";
 import { PageHeader } from "@/components/page-header";
 import { Aviso, BTN, BTN_GHOST, CARD, INPUT } from "@/components/ui";
+import { esVencidaCompra } from "@/lib/caja";
 import { formatARS } from "@/lib/format";
 import { getPerfil, puedeGestionar } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
@@ -17,7 +18,7 @@ const TONO: Record<string, string> = {
 };
 
 type Props = {
-  searchParams: Promise<{ mes?: string; anio?: string; marca?: string; estado?: string; ok?: string; error?: string; orden?: string; dir?: string }>;
+  searchParams: Promise<{ mes?: string; anio?: string; marca?: string; estado?: string; ok?: string; error?: string; orden?: string; dir?: string; vencidas?: string }>;
 };
 
 type Compra = {
@@ -27,7 +28,7 @@ type Compra = {
   total?: number | string;
   estado?: string;
   marcas: { nombre: string } | null;
-  proveedores: { nombre: string } | null;
+  proveedores: { nombre: string; forma_pago?: string | null; plazo_dias?: number | string | null } | null;
 };
 
 function hoyBA(): string {
@@ -44,7 +45,7 @@ const CLAVES_ORDEN = ["fecha", "proveedor", "marca", "factura", "total", "estado
 export default async function ComprasPage({ searchParams }: Props) {
   const sp = await searchParams;
   const orden = leerOrden({ orden: sp.orden, dir: sp.dir }, CLAVES_ORDEN);
-  const filtrosUrl = Object.fromEntries(Object.entries({ mes: sp.mes ?? "", anio: sp.anio ?? "", marca: sp.marca ?? "", estado: sp.estado ?? "" }).filter(([, v]) => v));
+  const filtrosUrl = Object.fromEntries(Object.entries({ mes: sp.mes ?? "", anio: sp.anio ?? "", marca: sp.marca ?? "", estado: sp.estado ?? "", vencidas: sp.vencidas ?? "" }).filter(([, v]) => v));
   const perfil = await getPerfil();
   const gestion = puedeGestionar(perfil?.rol);
 
@@ -55,14 +56,18 @@ export default async function ComprasPage({ searchParams }: Props) {
   const hasta = mes === 12 ? `${anio + 1}-01-01` : `${anio}-${String(mes + 1).padStart(2, "0")}-01`;
   const marca = UUID.test(sp.marca ?? "") ? (sp.marca as string) : "";
   const estado = gestion && sp.estado && ESTADOS[sp.estado] ? sp.estado : "";
+  // Vencidas: pendientes con plazo ya cumplido, de cualquier mes. Es el mismo criterio que caja.
+  const vencidas = gestion && sp.vencidas === "1";
 
   // El empleado ve la lista sin montos ni estado de pago.
   const columnas = gestion
-    ? "id, fecha, numero_factura, total, estado, marcas(nombre), proveedores(nombre)"
+    ? "id, fecha, numero_factura, total, estado, marcas(nombre), proveedores(nombre, forma_pago, plazo_dias)"
     : "id, fecha, numero_factura, marcas(nombre), proveedores(nombre)";
 
   const supabase = await createClient();
-  let consulta = supabase.from("compras").select(columnas).gte("fecha", desde).lt("fecha", hasta).order("fecha", { ascending: false });
+  let consulta = supabase.from("compras").select(columnas).order("fecha", { ascending: false });
+  if (vencidas) consulta = consulta.in("estado", ["pendiente", "parcial"]);
+  else consulta = consulta.gte("fecha", desde).lt("fecha", hasta);
   if (marca) consulta = consulta.eq("marca_id", marca);
   if (estado) consulta = consulta.eq("estado", estado);
 
@@ -74,7 +79,15 @@ export default async function ComprasPage({ searchParams }: Props) {
       : Promise.resolve({ data: [] as Array<{ total: number | string }> }),
   ]);
 
-  const lista = (comprasData ?? []) as unknown as Compra[];
+  const todas = (comprasData ?? []) as unknown as Compra[];
+  const lista = vencidas
+    ? todas.filter((c) =>
+        esVencidaCompra(
+          { fecha: c.fecha, forma_pago: c.proveedores?.forma_pago ?? null, plazo_dias: c.proveedores?.plazo_dias ?? null },
+          hoy,
+        ),
+      )
+    : todas;
   const listaOrdenada = ordenar(lista, orden, {
     fecha: (c) => c.fecha,
     proveedor: (c) => c.proveedores?.nombre ?? null,
@@ -106,6 +119,14 @@ export default async function ComprasPage({ searchParams }: Props) {
         title="Compras"
         description="Compras a proveedores por marca. Cargar una compra no cambia el costo de los insumos."
       />
+      {vencidas && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <Aviso tipo="error">
+            Compras vencidas y pendientes de pago: {lista.length} por {formatARS(lista.reduce((s, c) => s + Number(c.total ?? 0), 0))}. Es el mismo monto que descuenta caja proyectada.
+          </Aviso>
+          <Link href="/compras" className={BTN_GHOST}>Ver todas</Link>
+        </div>
+      )}
 
       {sp.error && <div className="mb-6"><Aviso tipo="error">{sp.error}</Aviso></div>}
       {sp.ok === "1" && <div className="mb-6"><Aviso tipo="ok">Compra guardada.</Aviso></div>}

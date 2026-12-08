@@ -71,6 +71,16 @@ export function lunesDe(iso: string): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** Compra pendiente que cuenta como vencida en caja: tiene plazo y su vencimiento ya pasó. */
+export function esVencidaCompra(
+  c: { fecha: string; forma_pago: string | null; plazo_dias: number | string | null },
+  hoy: string,
+): boolean {
+  if (!c.forma_pago || !FORMAS_DE_CAJA.includes(c.forma_pago)) return false;
+  if (c.plazo_dias === null || c.plazo_dias === undefined) return false;
+  return sumarDias(c.fecha, Number(c.plazo_dias)) < hoy;
+}
+
 export function sumarDias(iso: string, dias: number): string {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + dias);
@@ -180,6 +190,17 @@ export function proyectar(args: {
     ? pasadas.reduce((s, [, m]) => s + m, 0) / pasadas.length
     : 0;
 
+  // Cobros: solo cuenta la parte de cada semana posterior al último saldo cargado (lo anterior ya está en el saldo).
+  const ultimoSaldo = saldos.reduce((m, s) => (s.fecha > m ? s.fecha : m), "");
+  const desdeCobros = ultimoSaldo && sumarDias(ultimoSaldo, 1) > hoy ? sumarDias(ultimoSaldo, 1) : hoy;
+  const fraccionCobros = (semana: string) => {
+    const fin = sumarDias(semana, 6);
+    const ini = semana > desdeCobros ? semana : desdeCobros;
+    if (ini > fin) return 0;
+    const dias = (Date.parse(fin) - Date.parse(ini)) / 86400000 + 1;
+    return Math.min(1, dias / 7);
+  };
+
   let saldo = saldoDeHoy(saldos);
   const saldoInicial = saldo;
   const filas: FilaSemana[] = [];
@@ -192,7 +213,7 @@ export function proyectar(args: {
     const enSemana = (f: string) => f >= hoy && f >= semana && f <= fin;
 
     const cargado = cobrosPorSemana.get(semana);
-    const cobrosSemana = cargado ?? promedioCobros;
+    const cobrosSemana = (cargado ?? promedioCobros) * fraccionCobros(semana);
 
     const chequesCobro = cheques
       .filter((c) => c.tipo === "cobro" && enSemana(c.fecha_pago))

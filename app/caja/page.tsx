@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { KpiCard } from "@/components/kpi-card";
 import { PageHeader } from "@/components/page-header";
@@ -134,7 +135,11 @@ export default async function CajaPage({ searchParams }: Props) {
       {proy.atrasadas > 0 && (
         <div className="mb-6">
           <Aviso tipo="error">
-            Hay compras vencidas por {formatARS(proy.atrasadas)} que siguen pendientes. Se restaron en la primera semana.
+            Hay compras vencidas por{" "}
+            <Link href="/compras?vencidas=1" className="font-semibold underline">
+              {formatARS(proy.atrasadas)}
+            </Link>{" "}
+            que siguen pendientes. Se restaron en la primera semana.
             Si ya las pagaste, marcalas como pagadas en su detalle.
           </Aviso>
         </div>
@@ -221,7 +226,7 @@ export default async function CajaPage({ searchParams }: Props) {
         <h2 className="text-sm font-semibold">Qué supone esta proyección</h2>
         <ul className="mt-3 space-y-1.5 text-sm text-ink-muted">
           <li>Parte del último saldo cargado de cada banco. Lo anterior a hoy se asume ya reflejado en ese saldo.</li>
-          <li>Cobros de plataformas: la semana cargada en Cobros, o el promedio de las últimas 4 semanas si no hay carga.</li>
+          <li>Cobros de plataformas: la semana cargada en Cobros, o el promedio de las últimas 4 semanas si no hay carga. Solo cuenta la parte de la semana posterior al último saldo cargado.</li>
           <li>Cheques: entran o salen en la semana de su fecha de pago. Rechazados, anulados y cobrados no cuentan.</li>
           <li>Gastos: solo los que cargues con fecha futura. Los fijos mensuales hay que cargarlos por adelantado.</li>
           <li>Proveedores: compras pendientes en cuenta corriente, contado o transferencia, en la semana de su vencimiento (fecha + plazo). Las de ECHEQ no se cuentan: ya están en cheques.</li>
