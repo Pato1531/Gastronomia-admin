@@ -202,8 +202,11 @@ export function proyectar(args: {
   compras: CompraCaja[];
   regalias?: RegaliaCaja[];
   recibidos?: CobroRecibido[];
+  /** Compras ya pagadas. pagado_fecha = día en que salió la plata. */
+  comprasPagadas?: Array<{ pagado_fecha: string | null; total: number | string }>;
 }): Proyeccion {
   const { hoy, semanas, saldos, cobros, cheques, gastos, compras } = args;
+  const comprasPagadas = args.comprasPagadas ?? [];
   const regalias = args.regalias ?? [];
   const inicioActual = lunesDe(hoy);
   const venc = vencimientosRegalia(hoy, semanas, regalias);
@@ -254,7 +257,10 @@ export function proyectar(args: {
   const pagadoDesdeSaldo = gastos
     .filter((g) => g.pagado_fecha && g.pagado_fecha > ultimoSaldo)
     .reduce((s, g) => s + Number(g.monto), 0)
-    + chequesRealizadosDesdeSaldo.filter((c) => c.tipo === "pago").reduce((s, c) => s + Number(c.monto), 0);
+    + chequesRealizadosDesdeSaldo.filter((c) => c.tipo === "pago").reduce((s, c) => s + Number(c.monto), 0)
+    + comprasPagadas
+      .filter((c) => c.pagado_fecha && c.pagado_fecha > ultimoSaldo)
+      .reduce((s, c) => s + Number(c.total), 0);
   // Gastos sin pagar con fecha anterior a hoy: se asumen atrasados y salen en la primera semana.
   let gastosAtrasados = 0;
   for (const g of gastos) {

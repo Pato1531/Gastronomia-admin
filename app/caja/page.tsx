@@ -127,7 +127,17 @@ export default async function CajaPage({ searchParams }: Props) {
   const regalias = agruparRegalias((regaliasData ?? []) as Array<{ periodo: string; empresa: string; regalia: number | string }>);
   const bancos = [...new Set(saldos.map((s) => s.banco))].sort();
 
-  const proy = proyectar({ hoy, semanas: SEMANAS, saldos, cobros, cheques, gastos, compras, regalias, recibidos });
+  // Compras pagadas después del último saldo: ya salió la plata, se descuenta del saldo de hoy.
+  const { data: comprasPagadasData } = await supabase
+    .from("compras")
+    .select("total, pagado_fecha")
+    .eq("estado", "pagada")
+    .not("pagado_fecha", "is", null)
+    .gte("pagado_fecha", desdeGastos);
+  const comprasPagadas = ((comprasPagadasData ?? []) as unknown as Array<{ total: number | string; pagado_fecha: string }>)
+    .map((c) => ({ pagado_fecha: c.pagado_fecha, total: Number(c.total) }));
+
+  const proy = proyectar({ hoy, semanas: SEMANAS, saldos, cobros, cheques, gastos, compras, regalias, recibidos, comprasPagadas });
   const sinSaldos = saldos.length === 0;
 
   return (
@@ -188,7 +198,7 @@ export default async function CajaPage({ searchParams }: Props) {
       )}
 
       <section className="grid gap-4 sm:grid-cols-3">
-        <KpiCard label="Saldo de hoy" value={formatARS(proy.saldoInicial)} hint="Último saldo más cobros, cheques cobrados y gastos o cheques pagados desde su fecha" />
+        <KpiCard label="Saldo de hoy" value={formatARS(proy.saldoInicial)} hint="Último saldo más cobros, cheques cobrados y gastos, cheques o compras pagados desde su fecha" />
         <KpiCard
           label="Saldo más bajo"
           value={proy.minimo ? formatARS(proy.minimo.saldo) : "—"}

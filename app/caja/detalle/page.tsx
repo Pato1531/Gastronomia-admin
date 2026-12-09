@@ -190,7 +190,17 @@ export default async function CajaDetallePage({ searchParams }: Props) {
     monto: number | string;
   }>).map((r) => ({ semana: r.semana_inicio, plataforma: r.plataforma, fecha: r.fecha, monto: Number(r.monto) }));
 
-  const proy = proyectar({ hoy, semanas: SEMANAS_CAJA, saldos, cobros, cheques, gastos, compras, regalias, recibidos });
+  // Compras pagadas después del último saldo: ya salió la plata, se descuenta del saldo de hoy.
+  const { data: comprasPagadasData } = await supabase
+    .from("compras")
+    .select("total, pagado_fecha")
+    .eq("estado", "pagada")
+    .not("pagado_fecha", "is", null)
+    .gte("pagado_fecha", desdeGastos);
+  const comprasPagadas = ((comprasPagadasData ?? []) as unknown as Array<{ total: number | string; pagado_fecha: string }>)
+    .map((c) => ({ pagado_fecha: c.pagado_fecha, total: Number(c.total) }));
+
+  const proy = proyectar({ hoy, semanas: SEMANAS_CAJA, saldos, cobros, cheques, gastos, compras, regalias, recibidos, comprasPagadas });
   const fila = proy.filas.find((f) => f.semana === semana);
 
   const cabecera = (

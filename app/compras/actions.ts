@@ -10,6 +10,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const ESTADOS = ["pendiente", "parcial", "pagada"];
 
+function hoyBA(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date());
+}
+
 function volver(mensaje: string): never {
   redirect(`/compras/nueva?error=${encodeURIComponent(mensaje)}`);
 }
@@ -100,7 +104,12 @@ export async function cambiarEstadoCompra(formData: FormData) {
   if (!id || !ESTADOS.includes(estado)) redirect("/compras");
 
   const supabase = await createClient();
-  const { error } = await supabase.from("compras").update({ estado }).eq("id", id);
+  // Fecha en que salió la plata: Caja la usa para descontar del saldo de hoy. Si ya estaba pagada, se conserva.
+  const { data: previa } = await supabase.from("compras").select("estado, pagado_fecha").eq("id", id).maybeSingle();
+  const pagadoFecha = estado !== "pagada"
+    ? null
+    : previa?.estado === "pagada" && previa.pagado_fecha ? previa.pagado_fecha : hoyBA();
+  const { error } = await supabase.from("compras").update({ estado, pagado_fecha: pagadoFecha }).eq("id", id);
   if (error) redirect(`/compras/${id}?error=${encodeURIComponent("No se pudo cambiar el estado.")}`);
 
   revalidatePath("/compras");
