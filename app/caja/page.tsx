@@ -72,17 +72,17 @@ export default async function CajaPage({ searchParams }: Props) {
     { data: comprasData },
     { data: regaliasData },
   ] = await Promise.all([
-    supabase.from("saldos_bancarios").select("banco, fecha, monto").order("fecha", { ascending: false }),
+    supabase.from("saldos_bancarios").select("banco, fecha, monto, created_at").order("fecha", { ascending: false }),
     supabase.from("semanas_plataforma").select("semana_inicio, monto, canales(codigo)").eq("tipo", "cobro").gte("semana_inicio", desdeCobros),
     supabase
       .from("cheques")
-      .select("fecha_pago, monto, tipo, realizado_fecha")
+      .select("fecha_pago, monto, tipo, realizado_fecha, realizado_at")
       .lte("fecha_pago", hasta)
       .not("estado", "in", "(rechazado,anulado,cobrado)")
       .or(`and(fecha_pago.gte.${hoy},realizado_fecha.is.null),realizado_fecha.gte.${desdeGastos}`),
     supabase
       .from("gastos")
-      .select("fecha, monto, pagado_fecha")
+      .select("fecha, monto, pagado_fecha, pagado_at")
       .lte("fecha", hasta)
       .or(`pagado_fecha.is.null,pagado_fecha.gte.${desdeGastos}`),
     // Sin filtro de fecha: las compras vencidas también salen en la primera semana.
@@ -100,10 +100,10 @@ export default async function CajaPage({ searchParams }: Props) {
   const saldos = (saldosData ?? []) as SaldoBanco[];
   const { data: recibidosData } = await supabase
     .from("cobros_recibidos")
-    .select("semana_inicio, plataforma, fecha, monto")
+    .select("semana_inicio, plataforma, fecha, monto, recibido_at")
     .gte("semana_inicio", desdeCobros);
-  const recibidos = ((recibidosData ?? []) as Array<{ semana_inicio: string; plataforma: string; fecha: string; monto: number | string }>).map(
-    (r) => ({ semana: r.semana_inicio, plataforma: r.plataforma, fecha: r.fecha, monto: Number(r.monto) }),
+  const recibidos = ((recibidosData ?? []) as Array<{ semana_inicio: string; plataforma: string; fecha: string; recibido_at: string | null; monto: number | string }>).map(
+    (r) => ({ semana: r.semana_inicio, plataforma: r.plataforma, fecha: r.fecha, recibido_at: r.recibido_at, monto: Number(r.monto) }),
   );
   const cobros: CobroSemana[] = ((cobrosData ?? []) as unknown as Array<{ semana_inicio: string; monto: number | string; canales: { codigo: string } | null }>).map((c) => ({
     semana: c.semana_inicio,
@@ -130,12 +130,12 @@ export default async function CajaPage({ searchParams }: Props) {
   // Compras pagadas después del último saldo: ya salió la plata, se descuenta del saldo de hoy.
   const { data: comprasPagadasData } = await supabase
     .from("compras")
-    .select("total, pagado_fecha")
+    .select("total, pagado_fecha, pagado_at")
     .eq("estado", "pagada")
     .not("pagado_fecha", "is", null)
     .gte("pagado_fecha", desdeGastos);
-  const comprasPagadas = ((comprasPagadasData ?? []) as unknown as Array<{ total: number | string; pagado_fecha: string }>)
-    .map((c) => ({ pagado_fecha: c.pagado_fecha, total: Number(c.total) }));
+  const comprasPagadas = ((comprasPagadasData ?? []) as unknown as Array<{ total: number | string; pagado_fecha: string; pagado_at: string }>)
+    .map((c) => ({ pagado_fecha: c.pagado_fecha, pagado_at: c.pagado_at, total: Number(c.total) }));
 
   const proy = proyectar({ hoy, semanas: SEMANAS, saldos, cobros, cheques, gastos, compras, regalias, recibidos, comprasPagadas });
   const sinSaldos = saldos.length === 0;

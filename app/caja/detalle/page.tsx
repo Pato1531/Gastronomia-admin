@@ -98,7 +98,7 @@ export default async function CajaDetallePage({ searchParams }: Props) {
     { data: regaliasData },
     { data: recibidosData },
   ] = await Promise.all([
-    supabase.from("saldos_bancarios").select("banco, fecha, monto").order("fecha", { ascending: false }),
+    supabase.from("saldos_bancarios").select("banco, fecha, monto, created_at").order("fecha", { ascending: false }),
     supabase
       .from("semanas_plataforma")
       .select("semana_inicio, segmento, monto, canales(codigo, nombre)")
@@ -106,13 +106,13 @@ export default async function CajaDetallePage({ searchParams }: Props) {
       .gte("semana_inicio", desdeCobros),
     supabase
       .from("cheques")
-      .select("id, fecha_pago, banco, numero, monto, tipo, realizado_fecha, proveedores(nombre)")
+      .select("id, fecha_pago, banco, numero, monto, tipo, realizado_fecha, realizado_at, proveedores(nombre)")
       .lte("fecha_pago", hasta)
       .not("estado", "in", "(rechazado,anulado,cobrado)")
       .or(`and(fecha_pago.gte.${hoy},realizado_fecha.is.null),realizado_fecha.gte.${desdeGastos}`),
     supabase
       .from("gastos")
-      .select("fecha, concepto, monto, pagado_fecha")
+      .select("fecha, concepto, monto, pagado_fecha, pagado_at")
       .lte("fecha", hasta)
       .or(`pagado_fecha.is.null,pagado_fecha.gte.${desdeGastos}`),
     supabase
@@ -126,7 +126,7 @@ export default async function CajaDetallePage({ searchParams }: Props) {
       .lte("periodo", hastaVentas),
     supabase
       .from("cobros_recibidos")
-      .select("semana_inicio, plataforma, fecha, monto")
+      .select("semana_inicio, plataforma, fecha, monto, recibido_at")
       .gte("semana_inicio", desdeCobros),
   ]);
 
@@ -148,6 +148,7 @@ export default async function CajaDetallePage({ searchParams }: Props) {
   type FilaCheque = {
     id: string;
     realizado_fecha: string | null;
+    realizado_at: string | null;
     fecha_pago: string;
     banco: string;
     numero: string | null;
@@ -161,11 +162,12 @@ export default async function CajaDetallePage({ searchParams }: Props) {
     monto: Number(c.monto),
     tipo: c.tipo,
     realizado_fecha: c.realizado_fecha,
+    realizado_at: c.realizado_at,
   }));
 
-  type FilaGasto = { fecha: string; concepto: string; monto: number | string; pagado_fecha: string | null };
+  type FilaGasto = { fecha: string; concepto: string; monto: number | string; pagado_fecha: string | null; pagado_at: string | null };
   const gastosFilas = (gastosData ?? []) as unknown as FilaGasto[];
-  const gastos: GastoCaja[] = gastosFilas.map((g) => ({ fecha: g.fecha, monto: Number(g.monto), pagado_fecha: g.pagado_fecha }));
+  const gastos: GastoCaja[] = gastosFilas.map((g) => ({ fecha: g.fecha, monto: Number(g.monto), pagado_fecha: g.pagado_fecha, pagado_at: g.pagado_at }));
 
   type FilaCompra = {
     fecha: string;
@@ -187,18 +189,19 @@ export default async function CajaDetallePage({ searchParams }: Props) {
     semana_inicio: string;
     plataforma: string;
     fecha: string;
+    recibido_at: string | null;
     monto: number | string;
-  }>).map((r) => ({ semana: r.semana_inicio, plataforma: r.plataforma, fecha: r.fecha, monto: Number(r.monto) }));
+  }>).map((r) => ({ semana: r.semana_inicio, plataforma: r.plataforma, fecha: r.fecha, recibido_at: r.recibido_at, monto: Number(r.monto) }));
 
   // Compras pagadas después del último saldo: ya salió la plata, se descuenta del saldo de hoy.
   const { data: comprasPagadasData } = await supabase
     .from("compras")
-    .select("total, pagado_fecha")
+    .select("total, pagado_fecha, pagado_at")
     .eq("estado", "pagada")
     .not("pagado_fecha", "is", null)
     .gte("pagado_fecha", desdeGastos);
-  const comprasPagadas = ((comprasPagadasData ?? []) as unknown as Array<{ total: number | string; pagado_fecha: string }>)
-    .map((c) => ({ pagado_fecha: c.pagado_fecha, total: Number(c.total) }));
+  const comprasPagadas = ((comprasPagadasData ?? []) as unknown as Array<{ total: number | string; pagado_fecha: string; pagado_at: string }>)
+    .map((c) => ({ pagado_fecha: c.pagado_fecha, pagado_at: c.pagado_at, total: Number(c.total) }));
 
   const proy = proyectar({ hoy, semanas: SEMANAS_CAJA, saldos, cobros, cheques, gastos, compras, regalias, recibidos, comprasPagadas });
   const fila = proy.filas.find((f) => f.semana === semana);

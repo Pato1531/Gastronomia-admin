@@ -134,7 +134,7 @@ export async function marcarGastoPagado(formData: FormData) {
   if (!UUID.test(id)) volver(anio, mes, `error=${encodeURIComponent("Gasto no válido.")}`);
 
   const supabase = await createClient();
-  const { error } = await supabase.from("gastos").update({ pagado_fecha: hoyBAGasto() }).eq("id", id);
+  const { error } = await supabase.from("gastos").update({ pagado_fecha: hoyBAGasto(), pagado_at: new Date().toISOString() }).eq("id", id);
   if (error) volver(anio, mes, `error=${encodeURIComponent("No se pudo marcar el gasto como pagado.")}`);
 
   revalidatePath("/gastos");
@@ -151,7 +151,7 @@ export async function desmarcarGastoPagado(formData: FormData) {
   if (!UUID.test(id)) volver(anio, mes, `error=${encodeURIComponent("Gasto no válido.")}`);
 
   const supabase = await createClient();
-  const { error } = await supabase.from("gastos").update({ pagado_fecha: null }).eq("id", id);
+  const { error } = await supabase.from("gastos").update({ pagado_fecha: null, pagado_at: null }).eq("id", id);
   if (error) volver(anio, mes, `error=${encodeURIComponent("No se pudo quitar la marca de pagado.")}`);
 
   revalidatePath("/gastos");

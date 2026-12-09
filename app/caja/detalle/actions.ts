@@ -27,7 +27,7 @@ export async function marcarChequeRealizado(formData: FormData) {
   const supabase = await createClient();
   const { error } = await supabase
     .from("cheques")
-    .update({ realizado_fecha: marcar ? hoyBA() : null })
+    .update({ realizado_fecha: marcar ? hoyBA() : null, realizado_at: marcar ? new Date().toISOString() : null })
     .eq("id", id);
   if (error) redirect(`${destino}&error=${encodeURIComponent("No se pudo actualizar el cheque.")}`);
 

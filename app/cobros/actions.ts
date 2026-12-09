@@ -168,7 +168,7 @@ export async function marcarCobroRecibido(formData: FormData) {
   const { error: errorGuardar } = await supabase
     .from("cobros_recibidos")
     .upsert(
-      { semana_inicio: semana, plataforma, fecha: hoyBA(), monto: total },
+      { semana_inicio: semana, plataforma, fecha: hoyBA(), recibido_at: new Date().toISOString(), monto: total },
       { onConflict: "semana_inicio,plataforma" },
     );
   if (errorGuardar) volver("No se pudo marcar el cobro como recibido.", "cobro");

@@ -15,13 +15,13 @@
 //    Boom el día 20. Se restan en la semana del día de pago, con la regalía (ya con IVA) del mes anterior.
 //  · Comisiones de plataformas: ya vienen descontadas en Cobros, no se restan de nuevo.
 
-export type SaldoBanco = { banco: string; fecha: string; monto: number };
+export type SaldoBanco = { banco: string; fecha: string; monto: number; created_at?: string | null };
 export type CobroSemana = { semana: string; plataforma: string; monto: number };
 /** realizado_fecha: día en que se pagó o cobró por transferencia, antes de la fecha de pago. */
-export type ChequeCaja = { fecha_pago: string; monto: number; tipo: "pago" | "cobro"; realizado_fecha?: string | null };
-export type GastoCaja = { fecha: string; monto: number; pagado_fecha?: string | null };
+export type ChequeCaja = { fecha_pago: string; monto: number; tipo: "pago" | "cobro"; realizado_fecha?: string | null; realizado_at?: string | null };
+export type GastoCaja = { fecha: string; monto: number; pagado_fecha?: string | null; pagado_at?: string | null };
 /** Cobro de plataforma ya recibido. semana = lunes; fecha = día en que se marcó como recibido. */
-export type CobroRecibido = { semana: string; plataforma: string; fecha: string; monto: number };
+export type CobroRecibido = { semana: string; plataforma: string; fecha: string; monto: number; recibido_at?: string | null };
 /** Regalía de un mes de ventas, por empresa (ya incluye IVA). periodo = primer día del mes de venta. */
 export type RegaliaCaja = { periodo: string; empresa: string; monto: number };
 export type CompraCaja = {
@@ -203,7 +203,7 @@ export function proyectar(args: {
   regalias?: RegaliaCaja[];
   recibidos?: CobroRecibido[];
   /** Compras ya pagadas. pagado_fecha = día en que salió la plata. */
-  comprasPagadas?: Array<{ pagado_fecha: string | null; total: number | string }>;
+  comprasPagadas?: Array<{ pagado_fecha: string | null; pagado_at?: string | null; total: number | string }>;
 }): Proyeccion {
   const { hoy, semanas, saldos, cobros, cheques, gastos, compras } = args;
   const comprasPagadas = args.comprasPagadas ?? [];
@@ -248,18 +248,21 @@ export function proyectar(args: {
     recibidosPorSemana.set(r.semana, set);
   }
   // Lo que ya pasó después del último saldo cargado: cobros recibidos y gastos pagados.
-  const ultimoSaldo = saldos.reduce((m, s) => (s.fecha > m ? s.fecha : m), "");
-  const chequesRealizadosDesdeSaldo = cheques.filter((c) => c.realizado_fecha && c.realizado_fecha > ultimoSaldo);
+  // Corte: la última vez que se cargó un saldo bancario (su hora de carga). Lo pagado o cobrado después de ese
+  // momento todavía no está en el saldo. Sin saldos cargados, cuenta todo.
+  const corte = saldos.reduce((m, s) => (s.created_at ? Math.max(m, Date.parse(s.created_at)) : m), -Infinity);
+  const despuesDelCorte = (ts: string | null | undefined) => !!ts && Date.parse(ts) > corte;
+  const chequesRealizadosDesdeSaldo = cheques.filter((c) => despuesDelCorte(c.realizado_at));
   const cobradoDesdeSaldo = recibidos
-    .filter((r) => r.fecha > ultimoSaldo)
+    .filter((r) => despuesDelCorte(r.recibido_at))
     .reduce((s, r) => s + Number(r.monto), 0)
     + chequesRealizadosDesdeSaldo.filter((c) => c.tipo === "cobro").reduce((s, c) => s + Number(c.monto), 0);
   const pagadoDesdeSaldo = gastos
-    .filter((g) => g.pagado_fecha && g.pagado_fecha > ultimoSaldo)
+    .filter((g) => despuesDelCorte(g.pagado_at))
     .reduce((s, g) => s + Number(g.monto), 0)
     + chequesRealizadosDesdeSaldo.filter((c) => c.tipo === "pago").reduce((s, c) => s + Number(c.monto), 0)
     + comprasPagadas
-      .filter((c) => c.pagado_fecha && c.pagado_fecha > ultimoSaldo)
+      .filter((c) => despuesDelCorte(c.pagado_at))
       .reduce((s, c) => s + Number(c.total), 0);
   // Gastos sin pagar con fecha anterior a hoy: se asumen atrasados y salen en la primera semana.
   let gastosAtrasados = 0;

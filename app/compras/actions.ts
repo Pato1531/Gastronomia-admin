@@ -105,11 +105,14 @@ export async function cambiarEstadoCompra(formData: FormData) {
 
   const supabase = await createClient();
   // Fecha en que salió la plata: Caja la usa para descontar del saldo de hoy. Si ya estaba pagada, se conserva.
-  const { data: previa } = await supabase.from("compras").select("estado, pagado_fecha").eq("id", id).maybeSingle();
+  const { data: previa } = await supabase.from("compras").select("estado, pagado_fecha, pagado_at").eq("id", id).maybeSingle();
   const pagadoFecha = estado !== "pagada"
     ? null
     : previa?.estado === "pagada" && previa.pagado_fecha ? previa.pagado_fecha : hoyBA();
-  const { error } = await supabase.from("compras").update({ estado, pagado_fecha: pagadoFecha }).eq("id", id);
+  const pagadoAt = estado !== "pagada"
+    ? null
+    : previa?.estado === "pagada" && previa.pagado_at ? previa.pagado_at : new Date().toISOString();
+  const { error } = await supabase.from("compras").update({ estado, pagado_fecha: pagadoFecha, pagado_at: pagadoAt }).eq("id", id);
   if (error) redirect(`/compras/${id}?error=${encodeURIComponent("No se pudo cambiar el estado.")}`);
 
   revalidatePath("/compras");
