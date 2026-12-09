@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { KpiCard } from "@/components/kpi-card";
 import { PageHeader } from "@/components/page-header";
@@ -6,12 +7,12 @@ import { formatARS } from "@/lib/format";
 import { CATEGORIAS, MESES, mesActualBA, rangoMes } from "@/lib/gastos";
 import { getPerfil, puedeVerFinanzas } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
-import { borrarGasto, crearGasto, desmarcarGastoPagado, marcarGastoPagado } from "./actions";
+import { actualizarGasto, borrarGasto, crearGasto, desmarcarGastoPagado, marcarGastoPagado } from "./actions";
 import { EncabezadoOrden } from "@/components/encabezado-orden";
 import { leerOrden, ordenar } from "@/lib/orden";
 
 type Props = {
-  searchParams: Promise<{ anio?: string; mes?: string; ok?: string; error?: string; orden?: string; dir?: string }>;
+  searchParams: Promise<{ anio?: string; mes?: string; ok?: string; error?: string; orden?: string; dir?: string; editar?: string }>;
 };
 
 type Gasto = {
@@ -21,6 +22,7 @@ type Gasto = {
   categoria: string | null;
   monto: number | string;
   notas: string | null;
+  marca_id: string | null;
   pagado_fecha: string | null;
   marcas: { nombre: string } | null;
 };
@@ -48,7 +50,7 @@ export default async function GastosPage({ searchParams }: Props) {
   const [{ data: gastosData, error: errorLectura }, { data: marcasData }] = await Promise.all([
     supabase
       .from("gastos")
-      .select("id, fecha, concepto, categoria, monto, notas, pagado_fecha, marcas(nombre)")
+      .select("id, fecha, concepto, categoria, monto, notas, marca_id, pagado_fecha, marcas(nombre)")
       .gte("fecha", desde)
       .lt("fecha", hasta)
       .order("fecha", { ascending: false }),
@@ -56,6 +58,7 @@ export default async function GastosPage({ searchParams }: Props) {
   ]);
 
   const gastos = (gastosData ?? []) as unknown as Gasto[];
+  const editando = sp.editar ? gastos.find((g) => g.id === sp.editar) : undefined;
   const orden = leerOrden({ orden: sp.orden, dir: sp.dir }, CLAVES_ORDEN);
   const filtrosUrl = { anio: String(anio), mes: String(mes) };
   const gastosOrdenados = ordenar(gastos, orden, {
@@ -103,6 +106,8 @@ export default async function GastosPage({ searchParams }: Props) {
 
       {sp.ok === "1" && <div className="mb-6"><Aviso tipo="ok">Gasto cargado.</Aviso></div>}
       {sp.ok === "2" && <div className="mb-6"><Aviso tipo="ok">Gasto borrado.</Aviso></div>}
+      {sp.ok === "3" && <div className="mb-6"><Aviso tipo="ok">Gasto actualizado.</Aviso></div>}
+      {sp.ok === "4" && <div className="mb-6"><Aviso tipo="ok">Estado de pago actualizado.</Aviso></div>}
       {sp.error && <div className="mb-6"><Aviso tipo="error">{sp.error}</Aviso></div>}
       {errorLectura && <div className="mb-6"><Aviso tipo="error">No se pudieron cargar los gastos.</Aviso></div>}
 
@@ -139,6 +144,12 @@ export default async function GastosPage({ searchParams }: Props) {
                 <td className="py-3 text-ink-muted">{g.marcas?.nombre ?? "Compartido"}</td>
                 <td className="py-3 text-right tabular-nums">{formatARS(g.monto)}</td>
                 <td className="px-5 py-3 text-right">
+                  <Link
+                    href={`/gastos?anio=${anio}&mes=${mes}&editar=${g.id}#cargar`}
+                    className="mr-3 text-xs font-medium text-petrol hover:underline"
+                  >
+                    Editar
+                  </Link>
                   {g.pagado_fecha ? (
                     <form action={desmarcarGastoPagado} className="mr-3 inline">
                       <input type="hidden" name="id" value={g.id} />
@@ -168,44 +179,48 @@ export default async function GastosPage({ searchParams }: Props) {
         </table>
       </div>
 
-      <section className={`${CARD} mt-6 p-5`}>
-        <h2 className="text-sm font-semibold">Cargar gasto</h2>
+      <section id="cargar" className={`${CARD} mt-6 p-5`}>
+        <h2 className="text-sm font-semibold">{editando ? "Editar gasto" : "Cargar gasto"}</h2>
         <p className="mt-1 text-xs text-ink-subtle">Dejá la marca vacía si el gasto es compartido entre marcas.</p>
-        <form action={crearGasto} className="mt-4 grid gap-3 sm:grid-cols-2">
+        <form key={editando?.id ?? "nuevo"} action={editando ? actualizarGasto : crearGasto} className="mt-4 grid gap-3 sm:grid-cols-2">
+          {editando && <input type="hidden" name="id" value={editando.id} />}
           <input type="hidden" name="anio" value={String(anio)} />
           <input type="hidden" name="mes" value={String(mes)} />
           <label className="block">
             <span className="text-xs font-medium text-ink-muted">Fecha</span>
-            <input name="fecha" type="date" required defaultValue={hoy >= desde && hoy < hasta ? hoy : desde} className={`${INPUT} mt-1.5 w-full`} />
+            <input name="fecha" type="date" required defaultValue={editando ? editando.fecha : hoy >= desde && hoy < hasta ? hoy : desde} className={`${INPUT} mt-1.5 w-full`} />
           </label>
           <label className="block">
             <span className="text-xs font-medium text-ink-muted">Monto</span>
-            <input name="monto" required inputMode="decimal" placeholder="Ej: 350000,00" className={`${INPUT} mt-1.5 w-full`} />
+            <input name="monto" required inputMode="decimal" placeholder="Ej: 350000,00" defaultValue={editando ? String(Number(editando.monto)).replace(".", ",") : undefined} className={`${INPUT} mt-1.5 w-full`} />
           </label>
           <label className="block">
             <span className="text-xs font-medium text-ink-muted">Concepto</span>
-            <input name="concepto" required maxLength={120} placeholder="Ej: Alquiler local Lomas" className={`${INPUT} mt-1.5 w-full`} />
+            <input name="concepto" required maxLength={120} placeholder="Ej: Alquiler local Lomas" defaultValue={editando?.concepto ?? ""} className={`${INPUT} mt-1.5 w-full`} />
           </label>
           <label className="block">
             <span className="text-xs font-medium text-ink-muted">Categoría</span>
-            <select name="categoria" required defaultValue="" className={`${INPUT} mt-1.5 w-full`}>
+            <select name="categoria" required defaultValue={editando?.categoria ?? ""} className={`${INPUT} mt-1.5 w-full`}>
               <option value="" disabled>Elegí una</option>
               {CATEGORIAS.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </label>
           <label className="block">
             <span className="text-xs font-medium text-ink-muted">Marca (opcional)</span>
-            <select name="marca" defaultValue="" className={`${INPUT} mt-1.5 w-full`}>
+            <select name="marca" defaultValue={editando?.marca_id ?? ""} className={`${INPUT} mt-1.5 w-full`}>
               <option value="">Compartido</option>
               {marcas.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
             </select>
           </label>
           <label className="block">
             <span className="text-xs font-medium text-ink-muted">Notas (opcional)</span>
-            <input name="notas" maxLength={500} className={`${INPUT} mt-1.5 w-full`} />
+            <input name="notas" maxLength={500} defaultValue={editando?.notas ?? ""} className={`${INPUT} mt-1.5 w-full`} />
           </label>
           <div className="sm:col-span-2">
-            <button type="submit" className={BTN}>Guardar gasto</button>
+            <button type="submit" className={BTN}>{editando ? "Guardar cambios" : "Guardar gasto"}</button>
+            {editando && (
+              <Link href={`/gastos?anio=${anio}&mes=${mes}`} className="ml-4 text-sm text-ink-muted hover:underline">Cancelar</Link>
+            )}
           </div>
         </form>
       </section>

@@ -16,13 +16,17 @@ function volver(anio: string, mes: string, extra: string): never {
   redirect(`/gastos?${base}${extra}`);
 }
 
-export async function crearGasto(formData: FormData) {
-  await exigirGestion();
+type DatosGasto = {
+  fecha: string;
+  concepto: string;
+  categoria: string;
+  monto: number;
+  marcaId: string | null;
+  notas: string | null;
+};
 
-  const anio = String(formData.get("anio") ?? "");
-  const mes = String(formData.get("mes") ?? "");
-  const fallo = (m: string) => volver(anio, mes, `error=${encodeURIComponent(m)}`);
-
+/** Valida los campos del formulario de gasto (alta y edición). */
+function leerDatosGasto(formData: FormData, fallo: (m: string) => never): DatosGasto {
   const fecha = String(formData.get("fecha") ?? "");
   if (!FECHA.test(fecha)) fallo("La fecha no es válida.");
 
@@ -41,15 +45,63 @@ export async function crearGasto(formData: FormData) {
 
   const notas = String(formData.get("notas") ?? "").trim().slice(0, 500) || null;
 
+  return { fecha, concepto, categoria, monto, marcaId, notas };
+}
+
+export async function crearGasto(formData: FormData) {
+  await exigirGestion();
+
+  const anio = String(formData.get("anio") ?? "");
+  const mes = String(formData.get("mes") ?? "");
+  const datos = leerDatosGasto(formData, (m) => volver(anio, mes, `error=${encodeURIComponent(m)}`));
+
   const supabase = await createClient();
-  const { error } = await supabase
-    .from("gastos")
-    .insert({ fecha, concepto, categoria, monto, marca_id: marcaId, notas });
-  if (error) fallo("No se pudo guardar el gasto.");
+  const { error } = await supabase.from("gastos").insert({
+    fecha: datos.fecha,
+    concepto: datos.concepto,
+    categoria: datos.categoria,
+    monto: datos.monto,
+    marca_id: datos.marcaId,
+    notas: datos.notas,
+  });
+  if (error) volver(anio, mes, `error=${encodeURIComponent("No se pudo guardar el gasto.")}`);
 
   revalidatePath("/gastos");
   revalidatePath("/resultado");
+  revalidatePath("/caja");
   volver(anio, mes, "ok=1");
+}
+
+/** Edita un gasto. Si la fecha queda en otro mes, vuelve a ese mes. No toca si ya estaba marcado como pagado. */
+export async function actualizarGasto(formData: FormData) {
+  await exigirGestion();
+
+  const anio = String(formData.get("anio") ?? "");
+  const mes = String(formData.get("mes") ?? "");
+  const id = String(formData.get("id") ?? "");
+  if (!UUID.test(id)) volver(anio, mes, `error=${encodeURIComponent("Gasto no válido.")}`);
+
+  const datos = leerDatosGasto(formData, (m) => volver(anio, mes, `error=${encodeURIComponent(m)}`));
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("gastos")
+    .update({
+      fecha: datos.fecha,
+      concepto: datos.concepto,
+      categoria: datos.categoria,
+      monto: datos.monto,
+      marca_id: datos.marcaId,
+      notas: datos.notas,
+    })
+    .eq("id", id);
+  if (error) volver(anio, mes, `error=${encodeURIComponent("No se pudo guardar el cambio.")}`);
+
+  revalidatePath("/gastos");
+  revalidatePath("/resultado");
+  revalidatePath("/caja");
+  const [y, m] = datos.fecha.split("-");
+  volver(String(Number(y)), String(Number(m)), "ok=3");
 }
 
 export async function borrarGasto(formData: FormData) {
@@ -87,7 +139,7 @@ export async function marcarGastoPagado(formData: FormData) {
 
   revalidatePath("/gastos");
   revalidatePath("/caja");
-  volver(anio, mes, "ok=2");
+  volver(anio, mes, "ok=4");
 }
 
 /** Quita la marca de pagado de un gasto. */
@@ -104,5 +156,5 @@ export async function desmarcarGastoPagado(formData: FormData) {
 
   revalidatePath("/gastos");
   revalidatePath("/caja");
-  volver(anio, mes, "ok=2");
+  volver(anio, mes, "ok=4");
 }
