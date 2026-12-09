@@ -247,7 +247,7 @@ export default async function CajaPage({ searchParams }: Props) {
         <h2 className="text-sm font-semibold">Qué supone esta proyección</h2>
         <ul className="mt-3 space-y-1.5 text-sm text-ink-muted">
           <li>Parte del último saldo cargado de cada banco. Lo anterior a hoy se asume ya reflejado en ese saldo.</li>
-          <li>Cobros de plataformas: la venta de cada semana se cobra la semana siguiente (PedidosYa el martes, Rappi el miércoles). Si esa venta no está cargada, se usa el promedio de las últimas 4 semanas. Cada plataforma marcada como recibida no se cuenta de nuevo.</li>
+          <li>Cobros de plataformas: la semana cargada en Cobros es la semana en que entra la plata (corresponde a la venta de la semana anterior). Si no hay carga, se usa el promedio de las últimas 4 semanas. Cada plataforma marcada como recibida no se cuenta de nuevo.</li>
           <li>Saldo de hoy: último saldo cargado, más cobros recibidos y menos gastos pagados desde su fecha.</li>
           <li>Cheques: entran o salen en la semana de su fecha de pago. Rechazados, anulados y cobrados no cuentan.</li>
           <li>Gastos: solo los que cargues con fecha futura. Los fijos mensuales hay que cargarlos por adelantado.</li>
