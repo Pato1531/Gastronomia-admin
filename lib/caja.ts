@@ -68,6 +68,51 @@ export type VencimientoRegalia = { fecha: string; empresa: string; monto: number
 // Formas de pago que salen de caja. ECHEQ no: ya viene en la tabla de cheques.
 const FORMAS_DE_CAJA = ["cuenta_corriente", "contado", "transferencia"];
 
+/** Semanas que muestra la proyección, desde la semana actual. */
+export const SEMANAS_CAJA = 8;
+
+export function formaEnCaja(forma: string | null): boolean {
+  return !!forma && FORMAS_DE_CAJA.includes(forma);
+}
+
+/** Vencimiento de una compra (fecha + plazo del proveedor). null si el proveedor no tiene plazo. */
+export function vencimientoCompra(fecha: string, plazo: number | string | null): string | null {
+  if (plazo === null || plazo === undefined) return null;
+  return sumarDias(fecha, Number(plazo));
+}
+
+/** La fecha cae en la semana y no es anterior a hoy. */
+export function enSemanaCaja(f: string, hoy: string, semana: string): boolean {
+  const fin = sumarDias(semana, 6);
+  return f >= hoy && f >= semana && f <= fin;
+}
+
+/** Promedio de las últimas 4 semanas de cobro cargadas, anteriores a la semana actual. */
+export function promedioCobrosCargados(cobros: CobroSemana[], inicioActual: string): number {
+  const porSemana = new Map<string, number>();
+  for (const c of cobros) porSemana.set(c.semana, (porSemana.get(c.semana) ?? 0) + Number(c.monto));
+  const pasadas = [...porSemana.keys()]
+    .filter((semana) => semana < inicioActual)
+    .sort((a, b) => (a < b ? 1 : -1))
+    .slice(0, 4);
+  return pasadas.length > 0
+    ? pasadas.reduce((s, semana) => s + (porSemana.get(semana) ?? 0), 0) / pasadas.length
+    : 0;
+}
+
+/** Suma las filas de regalía por empresa y mes (una por marca y canal). */
+export function agruparRegalias(
+  filas: Array<{ periodo: string; empresa: string; regalia: number | string }>,
+): RegaliaCaja[] {
+  const mapa = new Map<string, RegaliaCaja>();
+  for (const r of filas) {
+    const clave = `${r.periodo}|${r.empresa}`;
+    const previo = mapa.get(clave);
+    mapa.set(clave, { periodo: r.periodo, empresa: r.empresa, monto: (previo?.monto ?? 0) + Number(r.regalia) });
+  }
+  return [...mapa.values()];
+}
+
 export function lunesDe(iso: string): string {
   const d = new Date(`${iso}T00:00:00Z`);
   const offset = (d.getUTCDay() + 6) % 7;
@@ -167,12 +212,12 @@ export function proyectar(args: {
   let atrasadas = 0;
   let sinPlazo = 0;
   for (const c of compras) {
-    if (!c.forma_pago || !FORMAS_DE_CAJA.includes(c.forma_pago)) continue;
-    if (c.plazo_dias === null) {
+    if (!formaEnCaja(c.forma_pago)) continue;
+    const vencimiento = vencimientoCompra(c.fecha, c.plazo_dias);
+    if (vencimiento === null) {
       sinPlazo++;
       continue;
     }
-    const vencimiento = sumarDias(c.fecha, Number(c.plazo_dias));
     if (vencimiento < hoy) {
       atrasadas += Number(c.total);
       continue;
@@ -188,16 +233,7 @@ export function proyectar(args: {
     porPlataforma.set(c.plataforma, (porPlataforma.get(c.plataforma) ?? 0) + Number(c.monto));
     cobrosPorSemana.set(c.semana, porPlataforma);
   }
-  const totalPorSemana = (semana: string) =>
-    [...(cobrosPorSemana.get(semana)?.values() ?? [])].reduce((s, m) => s + m, 0);
-  // Promedio de las últimas 4 semanas cargadas, anteriores a la actual.
-  const pasadas = [...cobrosPorSemana.keys()]
-    .filter((semana) => semana < inicioActual)
-    .sort((a, b) => (a < b ? 1 : -1))
-    .slice(0, 4);
-  const promedioCobros = pasadas.length > 0
-    ? pasadas.reduce((s, semana) => s + totalPorSemana(semana), 0) / pasadas.length
-    : 0;
+  const promedioCobros = promedioCobrosCargados(cobros, inicioActual);
 
   // Plataformas ya recibidas, por semana de cobro.
   const recibidos = args.recibidos ?? [];
@@ -229,8 +265,7 @@ export function proyectar(args: {
 
   for (let i = 0; i < semanas; i++) {
     const semana = sumarDias(inicioActual, i * 7);
-    const fin = sumarDias(semana, 6);
-    const enSemana = (f: string) => f >= hoy && f >= semana && f <= fin;
+    const enSemana = (f: string) => enSemanaCaja(f, hoy, semana);
 
     // Cada plataforma ya recibida está en el saldo de hoy o en uno anterior, así que no se cuenta de nuevo.
     const porPlataforma = cobrosPorSemana.get(semana);

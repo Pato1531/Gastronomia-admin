@@ -6,6 +6,8 @@ import { Aviso, BTN, CARD, INPUT } from "@/components/ui";
 import { formatARS } from "@/lib/format";
 import {
   lunesDe,
+  SEMANAS_CAJA,
+  agruparRegalias,
   proyectar,
   sumarDias,
   type ChequeCaja,
@@ -20,7 +22,12 @@ import { rangoSemana } from "@/lib/semanas";
 import { createClient } from "@/lib/supabase/server";
 import { guardarSaldo } from "./actions";
 
-const SEMANAS = 8;
+const SEMANAS = SEMANAS_CAJA;
+
+/** Enlace al detalle de un número de la proyección. */
+function enlace(semana: string, concepto: string): string {
+  return `/caja/detalle?semana=${semana}&concepto=${concepto}`;
+}
 
 type Props = { searchParams: Promise<{ error?: string; ok?: string }> };
 
@@ -117,15 +124,7 @@ export default async function CajaPage({ searchParams }: Props) {
     forma_pago: c.proveedores?.forma_pago ?? null,
     plazo_dias: c.proveedores?.plazo_dias ?? null,
   }));
-  // Varias filas por empresa y mes (una por marca y canal): se suman.
-  const regaliasMapa = new Map<string, RegaliaCaja>();
-  for (const r of (regaliasData ?? []) as Array<{ periodo: string; empresa: string; regalia: number | string }>) {
-    const clave = `${r.periodo}|${r.empresa}`;
-    const previo = regaliasMapa.get(clave);
-    const monto = Number(r.regalia);
-    regaliasMapa.set(clave, { periodo: r.periodo, empresa: r.empresa, monto: (previo?.monto ?? 0) + monto });
-  }
-  const regalias = [...regaliasMapa.values()];
+  const regalias = agruparRegalias((regaliasData ?? []) as Array<{ periodo: string; empresa: string; regalia: number | string }>);
   const bancos = [...new Set(saldos.map((s) => s.banco))].sort();
 
   const proy = proyectar({ hoy, semanas: SEMANAS, saldos, cobros, cheques, gastos, compras, regalias, recibidos });
@@ -205,7 +204,7 @@ export default async function CajaPage({ searchParams }: Props) {
       </section>
 
       <section className={`${CARD} mt-6 overflow-x-auto`}>
-        <h2 className="px-5 pt-5 text-sm font-semibold">Proyección por semana</h2>
+        <h2 className="px-5 pt-5 text-sm font-semibold">Proyección por semana <span className="ml-2 text-xs font-normal text-ink-subtle">Tocá un número para ver de dónde sale</span></h2>
         <table className="mt-3 w-full min-w-[980px] text-sm">
           <thead>
             <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-subtle">
@@ -224,18 +223,18 @@ export default async function CajaPage({ searchParams }: Props) {
             {proy.filas.map((f) => (
               <tr key={f.semana} className="border-b border-line last:border-0">
                 <td className="px-5 py-3 font-medium">{rangoSemana(f.semana)}</td>
-                <td className={`py-3 text-right tabular-nums ${f.saldoInicial < 0 ? "text-negative" : ""}`}>{formatARS(f.saldoInicial)}</td>
+                <td className={`py-3 text-right tabular-nums ${f.saldoInicial < 0 ? "text-negative" : ""}`}><Link href={enlace(f.semana, "resumen")} className="hover:underline">{formatARS(f.saldoInicial)}</Link></td>
                 <td className="py-3 text-right tabular-nums">
-                  {formatARS(f.cobros)}
+                  <Link href={enlace(f.semana, "cobros")} className="hover:underline">{formatARS(f.cobros)}</Link>
                   {f.cobrosEstimados && <span className="ml-2 text-xs text-ink-subtle">estimado</span>}
                 </td>
-                <td className="py-3 text-right tabular-nums">{formatARS(f.chequesCobro)}</td>
-                <td className="py-3 text-right tabular-nums">{formatARS(f.chequesPago)}</td>
-                <td className="py-3 text-right tabular-nums">{formatARS(f.gastos)}</td>
-                <td className="py-3 text-right tabular-nums">{formatARS(f.proveedores)}</td>
-                <td className="py-3 text-right tabular-nums">{formatARS(f.regalias)}</td>
+                <td className="py-3 text-right tabular-nums"><Link href={enlace(f.semana, "cheques_cobro")} className="hover:underline">{formatARS(f.chequesCobro)}</Link></td>
+                <td className="py-3 text-right tabular-nums"><Link href={enlace(f.semana, "cheques_pago")} className="hover:underline">{formatARS(f.chequesPago)}</Link></td>
+                <td className="py-3 text-right tabular-nums"><Link href={enlace(f.semana, "gastos")} className="hover:underline">{formatARS(f.gastos)}</Link></td>
+                <td className="py-3 text-right tabular-nums"><Link href={enlace(f.semana, "proveedores")} className="hover:underline">{formatARS(f.proveedores)}</Link></td>
+                <td className="py-3 text-right tabular-nums"><Link href={enlace(f.semana, "regalias")} className="hover:underline">{formatARS(f.regalias)}</Link></td>
                 <td className={`px-5 py-3 text-right font-semibold tabular-nums ${f.saldoFinal < 0 ? "text-negative" : ""}`}>
-                  {formatARS(f.saldoFinal)}
+                  <Link href={enlace(f.semana, "resumen")} className="hover:underline">{formatARS(f.saldoFinal)}</Link>
                 </td>
               </tr>
             ))}
