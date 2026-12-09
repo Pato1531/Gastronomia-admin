@@ -31,6 +31,9 @@ type Fila = {
   destacada?: boolean;
   negativa?: boolean;
   esPorcentaje?: boolean;
+  /** Porcentaje sobre el ingreso de cada columna, mostrado entre paréntesis (ej. CMV). */
+  pctIngreso?: Map<string, number | null>;
+  pctIngresoTotal?: number | null;
 };
 
 export default async function ResultadoPage({ searchParams }: Props) {
@@ -129,7 +132,19 @@ export default async function ResultadoPage({ searchParams }: Props) {
   const filas: Fila[] = [
     { etiqueta: "Venta bruta (informativo)", valores: valoresDe(ventas), total: totalDe(ventas) },
     { etiqueta: "Ingreso (venta bruta)", valores: valoresDe(ingreso), total: totalDe(ingreso), destacada: true },
-    { etiqueta: "(−) Costo de mercadería: compras del mes", valores: valoresDe(cmv), total: totalDe(cmv), negativa: true },
+    {
+      etiqueta: "(−) Costo de mercadería: compras del mes",
+      valores: valoresDe(cmv),
+      total: totalDe(cmv),
+      negativa: true,
+      pctIngreso: new Map(
+        columnas.map((c) => {
+          const ing = valorDe(ingreso, c);
+          return [c, ing > 0 ? (valorDe(cmv, c) / ing) * 100 : null] as const;
+        }),
+      ),
+      pctIngresoTotal: totalDe(ingreso) > 0 ? (totalDe(cmv) / totalDe(ingreso)) * 100 : null,
+    },
     {
       etiqueta: "Margen bruto",
       valores: new Map(columnas.map((c) => [c, margenBruto.get(c)!] as const)),
@@ -243,14 +258,21 @@ export default async function ResultadoPage({ searchParams }: Props) {
                   const v = f.valores.get(c) ?? null;
                   const texto = f.esPorcentaje ? formatPct(v) : v === null || v === 0 ? "—" : formatARS(v);
                   const neg = !f.esPorcentaje && v !== null && v < 0;
+                  const pct = f.pctIngreso?.get(c) ?? null;
                   return (
                     <td key={c} className={`py-2.5 text-right tabular-nums ${neg ? "text-negative" : ""}`}>
                       {texto}
+                      {pct !== null && v !== null && v !== 0 && (
+                        <span className="ml-2 text-xs font-normal text-ink-subtle">({formatPct(pct)})</span>
+                      )}
                     </td>
                   );
                 })}
                 <td className={`px-5 py-2.5 text-right font-semibold tabular-nums ${f.total !== null && f.total < 0 ? "text-negative" : ""}`}>
                   {f.esPorcentaje ? formatPct(f.total) : f.total === null || f.total === 0 ? "—" : formatARS(f.total)}
+                  {f.pctIngresoTotal !== undefined && f.pctIngresoTotal !== null && f.total !== null && f.total !== 0 && (
+                    <span className="ml-2 text-xs font-normal text-ink-subtle">({formatPct(f.pctIngresoTotal)})</span>
+                  )}
                 </td>
               </tr>
             ))}
@@ -262,7 +284,7 @@ export default async function ResultadoPage({ searchParams }: Props) {
         <h2 className="text-sm font-semibold">Cómo se calcula</h2>
         <ul className="mt-3 space-y-1.5 text-sm text-ink-muted">
           <li>Ingreso: venta bruta, igual que en Métricas. Como monotributistas no discriminamos IVA en ventas.</li>
-          <li>Costo de mercadería: todas las compras cargadas en el mes. Una compra cargada tarde mueve el resultado de ese mes.</li>
+          <li>Costo de mercadería: todas las compras cargadas en el mes. Una compra cargada tarde mueve el resultado de ese mes. El porcentaje entre paréntesis es el CMV sobre el ingreso de cada columna.</li>
           <li>Comisiones: se calculan sobre la venta bruta del mismo mes. Regalías: se pagan a mes vencido, así que la línea de cada mes muestra la regalía sobre la venta del mes anterior. Es el mismo monto que sale de caja.</li>
           <li>Gastos compartidos: van en la columna Compartido y no se reparten entre marcas.</li>
           <li>Cheques no se cuentan como gasto: el gasto ya está en la compra o en el gasto que se pagó con ese cheque.</li>
