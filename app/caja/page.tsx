@@ -76,10 +76,10 @@ export default async function CajaPage({ searchParams }: Props) {
     supabase.from("semanas_plataforma").select("semana_inicio, monto, canales(codigo)").eq("tipo", "cobro").gte("semana_inicio", desdeCobros),
     supabase
       .from("cheques")
-      .select("fecha_pago, monto, tipo")
-      .gte("fecha_pago", hoy)
+      .select("fecha_pago, monto, tipo, realizado_fecha")
       .lte("fecha_pago", hasta)
-      .not("estado", "in", "(rechazado,anulado,cobrado)"),
+      .not("estado", "in", "(rechazado,anulado,cobrado)")
+      .or(`and(fecha_pago.gte.${hoy},realizado_fecha.is.null),realizado_fecha.gte.${desdeGastos}`),
     supabase
       .from("gastos")
       .select("fecha, monto, pagado_fecha")
@@ -188,7 +188,7 @@ export default async function CajaPage({ searchParams }: Props) {
       )}
 
       <section className="grid gap-4 sm:grid-cols-3">
-        <KpiCard label="Saldo de hoy" value={formatARS(proy.saldoInicial)} hint="Último saldo más cobros recibidos y gastos pagados desde su fecha" />
+        <KpiCard label="Saldo de hoy" value={formatARS(proy.saldoInicial)} hint="Último saldo más cobros, cheques cobrados y gastos o cheques pagados desde su fecha" />
         <KpiCard
           label="Saldo más bajo"
           value={proy.minimo ? formatARS(proy.minimo.saldo) : "—"}
@@ -247,7 +247,7 @@ export default async function CajaPage({ searchParams }: Props) {
         <ul className="mt-3 space-y-1.5 text-sm text-ink-muted">
           <li>Parte del último saldo cargado de cada banco. Lo anterior a hoy se asume ya reflejado en ese saldo.</li>
           <li>Cobros de plataformas: la semana cargada en Cobros es la semana en que entra la plata (corresponde a la venta de la semana anterior). Si no hay carga, se usa el promedio de las últimas 4 semanas. Cada plataforma marcada como recibida no se cuenta de nuevo.</li>
-          <li>Saldo de hoy: último saldo cargado, más cobros recibidos y menos gastos pagados desde su fecha.</li>
+          <li>Saldo de hoy: último saldo cargado, más cobros recibidos y cheques cobrados, menos gastos y cheques pagados desde su fecha. Un cheque marcado como pagado o cobrado no se proyecta.</li>
           <li>Cheques: entran o salen en la semana de su fecha de pago. Rechazados, anulados y cobrados no cuentan.</li>
           <li>Gastos: solo los que cargues con fecha futura. Los fijos mensuales hay que cargarlos por adelantado.</li>
           <li>Proveedores: compras pendientes en cuenta corriente, contado o transferencia, en la semana de su vencimiento (fecha + plazo). Las de ECHEQ no se cuentan: ya están en cheques.</li>

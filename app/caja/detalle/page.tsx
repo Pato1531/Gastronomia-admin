@@ -24,8 +24,9 @@ import {
 import { getPerfil, puedeVerFinanzas } from "@/lib/perfil";
 import { rangoSemana } from "@/lib/semanas";
 import { createClient } from "@/lib/supabase/server";
+import { marcarChequeRealizado } from "./actions";
 
-type Props = { searchParams: Promise<{ semana?: string; concepto?: string }> };
+type Props = { searchParams: Promise<{ semana?: string; concepto?: string; error?: string }> };
 
 const CONCEPTOS = {
   cobros: "Cobros plataformas",
@@ -39,7 +40,16 @@ const CONCEPTOS = {
 type Concepto = keyof typeof CONCEPTOS;
 
 /** Renglón del detalle. cuenta = false si no entra en el total (por ejemplo, un cobro ya recibido). */
-type Item = { fecha: string | null; detalle: string; monto: number; cuenta: boolean; nota?: string; href?: string };
+type Item = {
+  fecha: string | null;
+  detalle: string;
+  monto: number;
+  cuenta: boolean;
+  nota?: string;
+  href?: string;
+  /** Botón para marcar o desmarcar un cheque como pagado (o cobrado). */
+  accion?: { id: string; marcar: boolean; tipo: "pago" | "cobro" };
+};
 
 function hoyBA(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date());
@@ -96,10 +106,10 @@ export default async function CajaDetallePage({ searchParams }: Props) {
       .gte("semana_inicio", desdeCobros),
     supabase
       .from("cheques")
-      .select("fecha_pago, banco, numero, monto, tipo, proveedores(nombre)")
-      .gte("fecha_pago", hoy)
+      .select("id, fecha_pago, banco, numero, monto, tipo, realizado_fecha, proveedores(nombre)")
       .lte("fecha_pago", hasta)
-      .not("estado", "in", "(rechazado,anulado,cobrado)"),
+      .not("estado", "in", "(rechazado,anulado,cobrado)")
+      .or(`and(fecha_pago.gte.${hoy},realizado_fecha.is.null),realizado_fecha.gte.${desdeGastos}`),
     supabase
       .from("gastos")
       .select("fecha, concepto, monto, pagado_fecha")
@@ -136,6 +146,8 @@ export default async function CajaDetallePage({ searchParams }: Props) {
   }));
 
   type FilaCheque = {
+    id: string;
+    realizado_fecha: string | null;
     fecha_pago: string;
     banco: string;
     numero: string | null;
@@ -144,7 +156,12 @@ export default async function CajaDetallePage({ searchParams }: Props) {
     proveedores: { nombre: string } | null;
   };
   const chequesFilas = (chequesData ?? []) as unknown as FilaCheque[];
-  const cheques: ChequeCaja[] = chequesFilas.map((c) => ({ fecha_pago: c.fecha_pago, monto: Number(c.monto), tipo: c.tipo }));
+  const cheques: ChequeCaja[] = chequesFilas.map((c) => ({
+    fecha_pago: c.fecha_pago,
+    monto: Number(c.monto),
+    tipo: c.tipo,
+    realizado_fecha: c.realizado_fecha,
+  }));
 
   type FilaGasto = { fecha: string; concepto: string; monto: number | string; pagado_fecha: string | null };
   const gastosFilas = (gastosData ?? []) as unknown as FilaGasto[];
@@ -179,6 +196,7 @@ export default async function CajaDetallePage({ searchParams }: Props) {
   const cabecera = (
     <>
       <PageHeader title={CONCEPTOS[concepto]} description={`Semana del ${rangoSemana(semana)}`} conPeriodo={false} />
+      {sp.error && <div className="mb-6"><Aviso tipo="error">{sp.error}</Aviso></div>}
       <div className="mb-6">
         <Link href="/caja" className="text-sm font-medium text-petrol hover:underline">← Volver a Caja proyectada</Link>
       </div>
@@ -265,12 +283,16 @@ export default async function CajaDetallePage({ searchParams }: Props) {
     const tipo = concepto === "cheques_cobro" ? "cobro" : "pago";
     for (const c of chequesFilas) {
       if (c.tipo !== tipo || !enSemanaCaja(c.fecha_pago, hoy, semana)) continue;
+      const realizado = c.realizado_fecha;
+      const verbo = tipo === "cobro" ? "Cobrado" : "Pagado";
       items.push({
         fecha: c.fecha_pago,
         detalle: [c.banco, c.numero ? `N° ${c.numero}` : null, c.proveedores?.nombre ?? null].filter(Boolean).join(" · "),
         monto: Number(c.monto),
-        cuenta: true,
+        cuenta: !realizado,
+        nota: realizado ? `${verbo} el ${fechaCorta(realizado)}. No cuenta en la proyección.` : undefined,
         href: "/cheques",
+        accion: { id: c.id, marcar: !realizado, tipo },
       });
     }
     total = concepto === "cheques_cobro" ? fila.chequesCobro : fila.chequesPago;
@@ -362,6 +384,19 @@ export default async function CajaDetallePage({ searchParams }: Props) {
                   <td className="py-3">
                     {i.href ? <Link href={i.href} className="hover:underline">{i.detalle}</Link> : i.detalle}
                     {i.nota && <span className="ml-2 text-xs text-ink-subtle">{i.nota}</span>}
+                    {i.accion && (
+                      <form action={marcarChequeRealizado} className="mt-1">
+                        <input type="hidden" name="id" value={i.accion.id} />
+                        <input type="hidden" name="semana" value={semana} />
+                        <input type="hidden" name="concepto" value={concepto} />
+                        <input type="hidden" name="marcar" value={i.accion.marcar ? "1" : "0"} />
+                        <button type="submit" className="text-xs font-medium text-petrol hover:underline">
+                          {i.accion.marcar
+                            ? i.accion.tipo === "cobro" ? "Marcar cobrado" : "Marcar pagado"
+                            : "Desmarcar"}
+                        </button>
+                      </form>
+                    )}
                   </td>
                   <td className="px-5 py-3 text-right tabular-nums">{formatARS(i.monto)}</td>
                 </tr>
