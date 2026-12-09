@@ -66,7 +66,7 @@ export default async function CajaPage({ searchParams }: Props) {
     { data: regaliasData },
   ] = await Promise.all([
     supabase.from("saldos_bancarios").select("banco, fecha, monto").order("fecha", { ascending: false }),
-    supabase.from("semanas_plataforma").select("semana_inicio, monto").eq("tipo", "cobro").gte("semana_inicio", desdeCobros),
+    supabase.from("semanas_plataforma").select("semana_inicio, monto, canales(codigo)").eq("tipo", "cobro").gte("semana_inicio", desdeCobros),
     supabase
       .from("cheques")
       .select("fecha_pago, monto, tipo")
@@ -93,13 +93,14 @@ export default async function CajaPage({ searchParams }: Props) {
   const saldos = (saldosData ?? []) as SaldoBanco[];
   const { data: recibidosData } = await supabase
     .from("cobros_recibidos")
-    .select("semana_inicio, fecha, monto")
+    .select("semana_inicio, plataforma, fecha, monto")
     .gte("semana_inicio", desdeCobros);
-  const recibidos = ((recibidosData ?? []) as Array<{ semana_inicio: string; fecha: string; monto: number | string }>).map(
-    (r) => ({ semana: r.semana_inicio, fecha: r.fecha, monto: Number(r.monto) }),
+  const recibidos = ((recibidosData ?? []) as Array<{ semana_inicio: string; plataforma: string; fecha: string; monto: number | string }>).map(
+    (r) => ({ semana: r.semana_inicio, plataforma: r.plataforma, fecha: r.fecha, monto: Number(r.monto) }),
   );
-  const cobros: CobroSemana[] = ((cobrosData ?? []) as Array<{ semana_inicio: string; monto: number | string }>).map((c) => ({
+  const cobros: CobroSemana[] = ((cobrosData ?? []) as unknown as Array<{ semana_inicio: string; monto: number | string; canales: { codigo: string } | null }>).map((c) => ({
     semana: c.semana_inicio,
+    plataforma: c.canales?.codigo ?? "",
     monto: Number(c.monto),
   }));
   const cheques = (chequesData ?? []) as ChequeCaja[];
@@ -246,7 +247,7 @@ export default async function CajaPage({ searchParams }: Props) {
         <h2 className="text-sm font-semibold">Qué supone esta proyección</h2>
         <ul className="mt-3 space-y-1.5 text-sm text-ink-muted">
           <li>Parte del último saldo cargado de cada banco. Lo anterior a hoy se asume ya reflejado en ese saldo.</li>
-          <li>Cobros de plataformas: la semana cargada en Cobros, o el promedio de las últimas 4 semanas si no hay carga. Una semana marcada como recibida no se cuenta de nuevo.</li>
+          <li>Cobros de plataformas: la venta de cada semana se cobra la semana siguiente (PedidosYa el martes, Rappi el miércoles). Si esa venta no está cargada, se usa el promedio de las últimas 4 semanas. Cada plataforma marcada como recibida no se cuenta de nuevo.</li>
           <li>Saldo de hoy: último saldo cargado, más cobros recibidos y menos gastos pagados desde su fecha.</li>
           <li>Cheques: entran o salen en la semana de su fecha de pago. Rechazados, anulados y cobrados no cuentan.</li>
           <li>Gastos: solo los que cargues con fecha futura. Los fijos mensuales hay que cargarlos por adelantado.</li>

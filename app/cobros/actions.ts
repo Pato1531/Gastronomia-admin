@@ -135,47 +135,64 @@ export async function eliminarSemana(formData: FormData) {
   redirect(`/cobros?tipo=${tipo}&ok=eliminada`);
 }
 
+const PLATAFORMAS = ["pedidosya", "rappi"];
+
 function hoyBA(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date());
 }
 
-/** Marca una semana de cobros de plataformas como recibida. Guarda el total de la semana y la fecha en que se recibió. */
+/**
+ * Marca como recibido el cobro de una plataforma de una semana de venta.
+ * Guarda el monto cargado en ese momento y la fecha en que llegó la plata.
+ */
 export async function marcarCobroRecibido(formData: FormData) {
   await exigirGestion();
 
   const semana = String(formData.get("semana") ?? "");
+  const plataforma = String(formData.get("plataforma") ?? "");
   if (!FECHA.test(semana) || !esLunes(semana)) volver("Semana no válida.", "cobro");
+  if (!PLATAFORMAS.includes(plataforma)) volver("Plataforma no válida.", "cobro");
 
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("semanas_plataforma")
-    .select("monto")
+    .select("monto, canales!inner(codigo)")
     .eq("tipo", "cobro")
-    .eq("semana_inicio", semana);
+    .eq("semana_inicio", semana)
+    .eq("canales.codigo", plataforma);
   if (error) volver("No se pudo leer la semana.", "cobro");
 
   const total = (data ?? []).reduce((s, r) => s + Number((r as { monto: number | string }).monto), 0);
-  if (total <= 0) volver("Esa semana no tiene cobros cargados.", "cobro");
+  if (total <= 0) volver("Esa plataforma no tiene cobro cargado en esa semana.", "cobro");
 
   const { error: errorGuardar } = await supabase
     .from("cobros_recibidos")
-    .upsert({ semana_inicio: semana, fecha: hoyBA(), monto: total }, { onConflict: "semana_inicio" });
-  if (errorGuardar) volver("No se pudo marcar la semana como recibida.", "cobro");
+    .upsert(
+      { semana_inicio: semana, plataforma, fecha: hoyBA(), monto: total },
+      { onConflict: "semana_inicio,plataforma" },
+    );
+  if (errorGuardar) volver("No se pudo marcar el cobro como recibido.", "cobro");
 
   revalidatePath("/cobros");
   revalidatePath("/caja");
   redirect("/cobros?tipo=cobro");
 }
 
-/** Quita la marca de recibido de una semana de cobros. */
+/** Quita la marca de recibido de un cobro de plataforma. */
 export async function desmarcarCobroRecibido(formData: FormData) {
   await exigirGestion();
 
   const semana = String(formData.get("semana") ?? "");
+  const plataforma = String(formData.get("plataforma") ?? "");
   if (!FECHA.test(semana)) volver("Semana no válida.", "cobro");
+  if (!PLATAFORMAS.includes(plataforma)) volver("Plataforma no válida.", "cobro");
 
   const supabase = await createClient();
-  const { error } = await supabase.from("cobros_recibidos").delete().eq("semana_inicio", semana);
+  const { error } = await supabase
+    .from("cobros_recibidos")
+    .delete()
+    .eq("semana_inicio", semana)
+    .eq("plataforma", plataforma);
   if (error) volver("No se pudo quitar la marca de recibido.", "cobro");
 
   revalidatePath("/cobros");

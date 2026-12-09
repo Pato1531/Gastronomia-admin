@@ -3,8 +3,8 @@
 // Supuestos (se muestran en la pantalla):
 //  · Punto de partida: el saldo más reciente de cada banco.
 //  · Solo cuentan movimientos con fecha desde hoy en adelante. Lo anterior se asume ya reflejado en el saldo.
-//  · Cobros de plataformas: si la semana ya tiene cobro cargado, se usa ese. Si no, se estima con el promedio
-//    de las últimas 4 semanas cargadas. Se asume que el cobro entra en la misma semana.
+//  · Cobros de plataformas: la venta de una semana se cobra la semana siguiente (PedidosYa el martes, Rappi el
+//    miércoles). Si esa venta no está cargada, se estima con el promedio de las últimas 4 semanas cargadas.
 //  · Cheques: entran o salen en la semana de su fecha de pago. Se excluyen rechazados y anulados.
 //  · Gastos: salen en la semana de su fecha. Los gastos que no se cargan por adelantado no aparecen.
 //  · Compras pendientes (estado pendiente o parcial): salen en la semana de su vencimiento (fecha + plazo del
@@ -16,11 +16,11 @@
 //  · Comisiones de plataformas: ya vienen descontadas en Cobros, no se restan de nuevo.
 
 export type SaldoBanco = { banco: string; fecha: string; monto: number };
-export type CobroSemana = { semana: string; monto: number };
+export type CobroSemana = { semana: string; plataforma: string; monto: number };
 export type ChequeCaja = { fecha_pago: string; monto: number; tipo: "pago" | "cobro" };
 export type GastoCaja = { fecha: string; monto: number; pagado_fecha?: string | null };
 /** Cobro de plataforma ya recibido. semana = lunes; fecha = día en que se marcó como recibido. */
-export type CobroRecibido = { semana: string; fecha: string; monto: number };
+export type CobroRecibido = { semana: string; plataforma: string; fecha: string; monto: number };
 /** Regalía de un mes de ventas, por empresa (ya incluye IVA). periodo = primer día del mes de venta. */
 export type RegaliaCaja = { periodo: string; empresa: string; monto: number };
 export type CompraCaja = {
@@ -181,22 +181,32 @@ export function proyectar(args: {
     proveedoresPorSemana.set(semanaVenc, (proveedoresPorSemana.get(semanaVenc) ?? 0) + Number(c.total));
   }
 
-  // Cobros cargados por semana (ya sumados entre plataformas y segmentos).
-  const cobrosPorSemana = new Map<string, number>();
+  // Cobros cargados por semana de venta, separados por plataforma (sumados entre segmentos).
+  const cobrosPorVenta = new Map<string, Map<string, number>>();
   for (const c of cobros) {
-    cobrosPorSemana.set(c.semana, (cobrosPorSemana.get(c.semana) ?? 0) + Number(c.monto));
+    const porPlataforma = cobrosPorVenta.get(c.semana) ?? new Map<string, number>();
+    porPlataforma.set(c.plataforma, (porPlataforma.get(c.plataforma) ?? 0) + Number(c.monto));
+    cobrosPorVenta.set(c.semana, porPlataforma);
   }
-  // Promedio de las últimas 4 semanas cargadas, anteriores a la actual.
-  const pasadas = [...cobrosPorSemana.entries()]
-    .filter(([semana]) => semana < inicioActual)
-    .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+  const totalPorVenta = (semana: string) =>
+    [...(cobrosPorVenta.get(semana)?.values() ?? [])].reduce((s, m) => s + m, 0);
+  // Promedio de las últimas 4 semanas de venta cargadas, anteriores a la actual.
+  const pasadas = [...cobrosPorVenta.keys()]
+    .filter((semana) => semana < inicioActual)
+    .sort((a, b) => (a < b ? 1 : -1))
     .slice(0, 4);
   const promedioCobros = pasadas.length > 0
-    ? pasadas.reduce((s, [, m]) => s + m, 0) / pasadas.length
+    ? pasadas.reduce((s, semana) => s + totalPorVenta(semana), 0) / pasadas.length
     : 0;
 
+  // Plataformas ya recibidas, por semana de venta.
   const recibidos = args.recibidos ?? [];
-  const recibidosPorSemana = new Set(recibidos.map((r) => r.semana));
+  const recibidosPorVenta = new Map<string, Set<string>>();
+  for (const r of recibidos) {
+    const set = recibidosPorVenta.get(r.semana) ?? new Set<string>();
+    set.add(r.plataforma);
+    recibidosPorVenta.set(r.semana, set);
+  }
   // Lo que ya pasó después del último saldo cargado: cobros recibidos y gastos pagados.
   const ultimoSaldo = saldos.reduce((m, s) => (s.fecha > m ? s.fecha : m), "");
   const cobradoDesdeSaldo = recibidos
@@ -222,9 +232,17 @@ export function proyectar(args: {
     const fin = sumarDias(semana, 6);
     const enSemana = (f: string) => f >= hoy && f >= semana && f <= fin;
 
-    const cargado = cobrosPorSemana.get(semana);
-    // Una semana ya recibida no se cuenta de nuevo: su plata ya está en el saldo de hoy o en un saldo anterior.
-    const cobrosSemana = recibidosPorSemana.has(semana) ? 0 : (cargado ?? promedioCobros);
+    // La venta de la semana anterior se cobra en esta semana. Cada plataforma ya recibida está en el saldo
+    // de hoy o en uno anterior, así que no se cuenta de nuevo.
+    const venta = sumarDias(semana, -7);
+    const porPlataforma = cobrosPorVenta.get(venta);
+    const recibidasVenta = recibidosPorVenta.get(venta) ?? new Set<string>();
+    const cargado = porPlataforma !== undefined;
+    const cobrosSemana = cargado
+      ? [...porPlataforma.entries()]
+          .filter(([plataforma]) => !recibidasVenta.has(plataforma))
+          .reduce((s, [, m]) => s + m, 0)
+      : recibidasVenta.size > 0 ? 0 : promedioCobros;
 
     const chequesCobro = cheques
       .filter((c) => c.tipo === "cobro" && enSemana(c.fecha_pago))
@@ -250,7 +268,7 @@ export function proyectar(args: {
     filas.push({
       semana,
       cobros: cobrosSemana,
-      cobrosEstimados: cargado === undefined,
+      cobrosEstimados: !cargado,
       chequesCobro,
       chequesPago,
       gastos: gastosSemana,

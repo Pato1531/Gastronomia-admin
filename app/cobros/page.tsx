@@ -81,9 +81,11 @@ export default async function CobrosPage({ searchParams }: Props) {
     s.total += monto;
     porSemana.set(f.semana_inicio, s);
   }
-  const { data: recibidosData } = await supabase.from("cobros_recibidos").select("semana_inicio, fecha, monto");
+  const { data: recibidosData } = await supabase.from("cobros_recibidos").select("semana_inicio, plataforma, fecha");
   const recibidoPor = new Map(
-    ((recibidosData ?? []) as Array<{ semana_inicio: string; fecha: string; monto: number | string }>).map((r) => [r.semana_inicio, r] as const),
+    ((recibidosData ?? []) as Array<{ semana_inicio: string; plataforma: string; fecha: string }>).map(
+      (r) => [`${r.semana_inicio}|${r.plataforma}`, r] as const,
+    ),
   );
   const semanas = [...porSemana.values()].sort((a, b) => b.lunes.localeCompare(a.lunes));
 
@@ -246,20 +248,32 @@ export default async function CobrosPage({ searchParams }: Props) {
                 <td className="px-5 py-3 text-right">
                   <div className="flex flex-col items-end gap-2">
                     {tipo === "cobro" &&
-                      (recibidoPor.has(s.lunes) ? (
-                        <form action={desmarcarCobroRecibido} className="flex items-center gap-2">
-                          <input type="hidden" name="semana" value={s.lunes} />
-                          <span className="text-xs text-positive">
-                            Recibido el {recibidoPor.get(s.lunes)!.fecha.split("-").reverse().join("/")}
-                          </span>
-                          <button type="submit" className="text-xs text-ink-muted hover:underline">Desmarcar</button>
-                        </form>
-                      ) : (
-                        <form action={marcarCobroRecibido}>
-                          <input type="hidden" name="semana" value={s.lunes} />
-                          <button type="submit" className="text-xs font-medium text-petrol hover:underline">Marcar recibido</button>
-                        </form>
-                      ))}
+                      [
+                        { codigo: "pedidosya", nombre: "PedidosYa", monto: s.pedidosyaPanino + s.pedidosyaResto },
+                        { codigo: "rappi", nombre: "Rappi", monto: s.rappiPanino + s.rappiResto },
+                      ]
+                        .filter((p) => p.monto > 0)
+                        .map((p) => {
+                          const marca = recibidoPor.get(`${s.lunes}|${p.codigo}`);
+                          return marca ? (
+                            <form key={p.codigo} action={desmarcarCobroRecibido} className="flex items-center gap-2">
+                              <input type="hidden" name="semana" value={s.lunes} />
+                              <input type="hidden" name="plataforma" value={p.codigo} />
+                              <span className="text-xs text-positive">
+                                {p.nombre} recibido el {marca.fecha.split("-").reverse().join("/")}
+                              </span>
+                              <button type="submit" className="text-xs text-ink-muted hover:underline">Desmarcar</button>
+                            </form>
+                          ) : (
+                            <form key={p.codigo} action={marcarCobroRecibido}>
+                              <input type="hidden" name="semana" value={s.lunes} />
+                              <input type="hidden" name="plataforma" value={p.codigo} />
+                              <button type="submit" className="text-xs font-medium text-petrol hover:underline">
+                                Marcar {p.nombre} recibido
+                              </button>
+                            </form>
+                          );
+                        })}
                     <div className="flex items-center gap-3">
                       <Link href={`/cobros?tipo=${tipo}&editar=${s.lunes}#cargar`} className="text-xs font-medium text-petrol hover:underline">
                         Editar
