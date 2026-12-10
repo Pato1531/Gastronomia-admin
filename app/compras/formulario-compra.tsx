@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Aviso, BTN, CARD, INPUT } from "@/components/ui";
 import { formatARS } from "@/lib/format";
 import { parseDecimal } from "@/lib/numeros";
@@ -61,10 +61,39 @@ export function FormularioCompra({
   );
   const [factura, setFactura] = useState("");
 
-  const cambiarLinea = (i: number, patch: Partial<LineaTexto>) =>
-    setLineas((prev) => prev.map((l, k) => (k === i ? { ...l, ...patch } : l)));
-  const cambiarAjuste = (i: number, patch: Partial<AjusteTexto>) =>
-    setAjustes((prev) => prev.map((a, k) => (k === i ? { ...a, ...patch } : a)));
+  // Líneas, ajustes y factura son campos controlados: se guardan acá para no perderlos si la carga falla.
+  const clave = `borrador:compra:${idCompra ?? "nueva"}`;
+  const guardarBorrador = (l: LineaTexto[], a: AjusteTexto[], f: string) => {
+    try {
+      sessionStorage.setItem(clave, JSON.stringify({ lineas: l, ajustes: a, factura: f }));
+    } catch {
+      // Sin espacio en la sesión: sigue funcionando sin borrador.
+    }
+  };
+  useEffect(() => {
+    if (!error) return;
+    const guardado = sessionStorage.getItem(clave);
+    if (!guardado) return;
+    try {
+      const d = JSON.parse(guardado) as { lineas: LineaTexto[]; ajustes: AjusteTexto[]; factura: string };
+      setLineas(d.lineas);
+      setAjustes(d.ajustes);
+      setFactura(d.factura);
+    } catch {
+      // Borrador dañado: se ignora.
+    }
+  }, [error, clave]);
+
+  const cambiarLinea = (i: number, patch: Partial<LineaTexto>) => {
+    const nuevas = lineas.map((l, k) => (k === i ? { ...l, ...patch } : l));
+    setLineas(nuevas);
+    guardarBorrador(nuevas, ajustes, factura);
+  };
+  const cambiarAjuste = (i: number, patch: Partial<AjusteTexto>) => {
+    const nuevos = ajustes.map((a, k) => (k === i ? { ...a, ...patch } : a));
+    setAjustes(nuevos);
+    guardarBorrador(lineas, nuevos, factura);
+  };
 
   // Solo cuentan las líneas completas y válidas, igual que en la acción.
   const items: LineaCompra[] = [];
@@ -136,7 +165,7 @@ export function FormularioCompra({
             Precio unitario SIN IVA, en la unidad del insumo. El IVA se suma y el costo queda con IVA (monotributo). Dejá vacías las líneas que no uses.
           </p>
         </div>
-        <div className="grid min-w-[680px] gap-2 p-5">
+        <div data-borrador-omitir className="grid min-w-[680px] gap-2 p-5">
           <div className="grid grid-cols-[2fr_1fr_1fr_1fr] gap-2 text-xs font-medium text-ink-subtle">
             <span>Insumo</span><span>Cantidad</span><span>Precio sin IVA</span><span>IVA</span>
           </div>
@@ -169,7 +198,7 @@ export function FormularioCompra({
             Envío, descuento, redondeo, recargo. Monto CON IVA; poné signo menos para un descuento. No cambia el costo de los insumos.
           </p>
         </div>
-        <div className="grid min-w-[560px] gap-2 p-5">
+        <div data-borrador-omitir className="grid min-w-[560px] gap-2 p-5">
           {ajustes.map((a, i) => (
             <div key={i} className="grid grid-cols-[2fr_1fr] gap-2">
               <input name={`ajuste_concepto_${i}`} value={a.concepto} onChange={(e) => cambiarAjuste(i, { concepto: e.target.value })} maxLength={120} placeholder="Concepto (ej: Envío)" aria-label={`Concepto ajuste ${i + 1}`} className={INPUT} />
@@ -189,10 +218,10 @@ export function FormularioCompra({
           <div className="mt-1 flex justify-between border-t border-line pt-3 text-base font-semibold"><dt>Total de la compra</dt><dd className="tabular-nums">{formatARS(t.total)}</dd></div>
         </dl>
 
-        <div className="mt-6 grid max-w-md gap-2">
+        <div data-borrador-omitir className="mt-6 grid max-w-md gap-2">
           <label className="block">
             <span className="text-xs font-medium text-ink-muted">Total de la factura (para comparar)</span>
-            <input name="total_factura" value={factura} onChange={(e) => setFactura(e.target.value)} inputMode="decimal" placeholder="Ej: 1.234.567,89" className={`${INPUT} mt-1.5 w-full text-right tabular-nums`} />
+            <input name="total_factura" value={factura} onChange={(e) => { setFactura(e.target.value); guardarBorrador(lineas, ajustes, e.target.value); }} inputMode="decimal" placeholder="Ej: 1.234.567,89" className={`${INPUT} mt-1.5 w-full text-right tabular-nums`} />
           </label>
           {diferencia === null && <p className="text-xs text-ink-subtle">Ingresá el total de la factura para ver si cuadra.</p>}
           {diferencia !== null && (

@@ -4,6 +4,7 @@ import "./globals.css";
 import { AppShell } from "@/components/app-shell";
 import { getSesion } from "@/lib/perfil";
 import { AvisoArmado } from "@/components/aviso-armado";
+import { BorradorFormularios } from "@/components/borrador-formularios";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -27,6 +28,7 @@ export default async function RootLayout({
     <html lang="es" className={inter.variable}>
       <body className="font-sans">
         <AppShell rol={sesion?.perfil?.rol ?? null} email={sesion?.email ?? null}>{children}</AppShell>
+        <BorradorFormularios />
         {sesion?.perfil?.rol === "administrativa" && <AvisoArmado />}
       </body>
     </html>
