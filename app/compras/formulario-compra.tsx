@@ -160,19 +160,19 @@ export function FormularioCompra({
         </label>
       </section>
 
-      <section className={`${CARD} overflow-x-auto`}>
+      <section className={CARD}>
         <div className="border-b border-line px-5 py-4">
           <h2 className="text-sm font-semibold">Insumos</h2>
           <p className="mt-0.5 text-xs text-ink-muted">
             Precio unitario SIN IVA, en la unidad del insumo. El IVA se suma y el costo queda con IVA (monotributo). “Va a”: CMV si el insumo es de un producto; Gasto operativo si es de limpieza o insumo general (lavandina, detergente, vinagre). Dejá vacías las líneas que no uses.
           </p>
         </div>
-        <div data-borrador-omitir className="grid min-w-[820px] gap-2 p-5">
-          <div className="grid grid-cols-[2fr_1fr_1fr_1fr_1.3fr] gap-2 text-xs font-medium text-ink-subtle">
+        <div data-borrador-omitir className="grid gap-2 p-5">
+          <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)] gap-2 text-xs font-medium text-ink-subtle">
             <span>Insumo</span><span>Cantidad</span><span>Precio sin IVA</span><span>IVA</span><span>Va a</span>
           </div>
           {lineas.map((l, i) => (
-            <div key={i} className="grid grid-cols-[2fr_1fr_1fr_1fr_1.3fr] gap-2">
+            <div key={i} className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)] gap-2">
               <select name={`insumo_${i}`} value={l.insumo} onChange={(e) => cambiarLinea(i, { insumo: e.target.value })} aria-label={`Insumo línea ${i + 1}`} className={INPUT}>
                 <option value="">—</option>
                 {grupos.map(([grupo, lista]) => (
@@ -197,7 +197,7 @@ export function FormularioCompra({
         </div>
       </section>
 
-      <section className={`${CARD} overflow-x-auto`}>
+      <section className={CARD}>
         <div className="border-b border-line px-5 py-4">
           <h2 className="text-sm font-semibold">Ajustes</h2>
           <p className="mt-0.5 text-xs text-ink-muted">
