@@ -33,6 +33,7 @@ type Linea = {
   subtotal?: number | string;
   precio_neto?: number | string | null;
   iva_pct?: number | string | null;
+  destino?: string | null;
   insumos: { nombre: string; unidad: string } | null;
 };
 
@@ -62,8 +63,8 @@ export default async function CompraPage({ params, searchParams }: Props) {
     supabase
       .from("compra_items")
       .select(gestion
-        ? "id, cantidad, precio_unitario, subtotal, precio_neto, iva_pct, insumos(nombre, unidad)"
-        : "id, cantidad, insumos(nombre, unidad)")
+        ? "id, cantidad, precio_unitario, subtotal, precio_neto, iva_pct, destino, insumos(nombre, unidad)"
+        : "id, cantidad, destino, insumos(nombre, unidad)")
       .eq("compra_id", id),
     gestion
       ? supabase.from("compra_ajustes").select("id, concepto, monto").eq("compra_id", id).order("created_at")
@@ -133,6 +134,7 @@ export default async function CompraPage({ params, searchParams }: Props) {
                 <td className="px-5 py-3">
                   <span className="font-medium">{l.insumos?.nombre ?? "—"}</span>
                   <span className="ml-2 text-xs text-ink-subtle">{l.insumos?.unidad}</span>
+                  {l.destino === "operativo" && <span className="ml-2 rounded-full bg-line px-2 py-0.5 text-xs text-ink-muted">Gasto operativo</span>}
                 </td>
                 <td className="py-3 text-right tabular-nums">{formatNum(l.cantidad)}</td>
                 {gestion && (

@@ -50,7 +50,7 @@ export default async function ResultadoPage({ searchParams }: Props) {
   const supabase = await createClient();
   // La regalía se paga al mes siguiente: la de este mes sale de las ventas del mes anterior.
   const desdeRegalia = mesAnteriorIso(desde);
-  const [{ data: margenData }, { data: regaliaData }, { data: comprasData }, { data: gastosData }] = await Promise.all([
+  const [{ data: margenData }, { data: regaliaData }, { data: comprasData }, { data: gastosData }, { data: operativosData }] = await Promise.all([
     supabase
       .from("v_margen_canal_mensual")
       .select("empresa, ventas_brutas, ingreso_neto, comision")
@@ -61,6 +61,13 @@ export default async function ResultadoPage({ searchParams }: Props) {
       .eq("periodo", desdeRegalia),
     supabase.from("compras").select("total, marcas(grupo)").gte("fecha", desde).lt("fecha", hasta),
     supabase.from("gastos").select("categoria, monto, marcas(grupo)").gte("fecha", desde).lt("fecha", hasta),
+    // Líneas de compra que no son de ningún producto: salen del CMV y van a gastos operativos.
+    supabase
+      .from("compra_items")
+      .select("subtotal, compras!inner(fecha, marcas(grupo))")
+      .eq("destino", "operativo")
+      .gte("compras.fecha", desde)
+      .lt("compras.fecha", hasta),
   ]);
   const sinVentasMesAnterior = (regaliaData ?? []).length === 0;
 
@@ -85,6 +92,16 @@ export default async function ResultadoPage({ searchParams }: Props) {
   for (const c of (comprasData ?? []) as unknown as Array<{ total: number | string; marcas: { grupo: string | null } | null }>) {
     sumar(cmv, c.marcas?.grupo ?? SIN_EMPRESA, Number(c.total));
   }
+
+  // Gasto operativo de compras: se resta del CMV de la empresa y se muestra como gasto aparte.
+  const ROTULO_OPERATIVO = "Insumos operativos (compras)";
+  const operativos = new Map<string, number>();
+  for (const o of (operativosData ?? []) as unknown as Array<{ subtotal: number | string; compras: { marcas: { grupo: string | null } | null } }>) {
+    const columna = o.compras.marcas?.grupo ?? SIN_EMPRESA;
+    sumar(cmv, columna, -Number(o.subtotal));
+    sumar(operativos, columna, Number(o.subtotal));
+  }
+  if (operativos.size > 0) gastosCat.set(ROTULO_OPERATIVO, operativos);
 
   for (const g of (gastosData ?? []) as unknown as Array<{ categoria: string | null; monto: number | string; marcas: { grupo: string | null } | null }>) {
     // Gasto sin marca = compartido. No se reparte entre marcas.
@@ -284,7 +301,7 @@ export default async function ResultadoPage({ searchParams }: Props) {
         <h2 className="text-sm font-semibold">Cómo se calcula</h2>
         <ul className="mt-3 space-y-1.5 text-sm text-ink-muted">
           <li>Ingreso: venta bruta, igual que en Métricas. Como monotributistas no discriminamos IVA en ventas.</li>
-          <li>Costo de mercadería: todas las compras cargadas en el mes. Una compra cargada tarde mueve el resultado de ese mes. El porcentaje entre paréntesis es el CMV sobre el ingreso de cada columna.</li>
+          <li>Costo de mercadería: las compras cargadas en el mes, menos las líneas marcadas como “Gasto operativo” (limpieza, insumos generales), que aparecen aparte en Gastos como “Insumos operativos (compras)”. Una compra cargada tarde mueve el resultado de ese mes. El porcentaje entre paréntesis es el CMV sobre el ingreso de cada columna.</li>
           <li>Comisiones: se calculan sobre la venta bruta del mismo mes. Regalías: se pagan a mes vencido, así que la línea de cada mes muestra la regalía sobre la venta del mes anterior. Es el mismo monto que sale de caja.</li>
           <li>Gastos compartidos: van en la columna Compartido y no se reparten entre marcas.</li>
           <li>Cheques no se cuentan como gasto: el gasto ya está en la compra o en el gasto que se pagó con ese cheque.</li>

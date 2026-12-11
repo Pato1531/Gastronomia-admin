@@ -13,6 +13,7 @@ type Props = {
 
 type Item = {
   insumo_id: string;
+  destino?: string | null;
   cantidad: number | string;
   precio_unitario: number | string;
   precio_neto: number | string | null;
@@ -29,7 +30,7 @@ export default async function EditarCompraPage({ params, searchParams }: Props) 
   const [{ data: compraData }, { data: itemsData }, { data: ajustesData }, { data: marcas }, { data: proveedores }, { data: insumos }] =
     await Promise.all([
       supabase.from("compras").select("id, marca_id, proveedor_id, fecha, numero_factura, notas").eq("id", id).maybeSingle(),
-      supabase.from("compra_items").select("insumo_id, cantidad, precio_unitario, precio_neto, iva_pct").eq("compra_id", id),
+      supabase.from("compra_items").select("insumo_id, cantidad, precio_unitario, precio_neto, iva_pct, destino").eq("compra_id", id),
       supabase.from("compra_ajustes").select("concepto, monto").eq("compra_id", id).order("created_at"),
       supabase.from("marcas").select("id, nombre").eq("activa", true).order("nombre"),
       supabase.from("proveedores").select("id, nombre").eq("activo", true).order("nombre"),
@@ -45,6 +46,7 @@ export default async function EditarCompraPage({ params, searchParams }: Props) 
     cantidad: Number(it.cantidad),
     neto: Number(it.precio_neto ?? it.precio_unitario),
     iva: it.iva_pct == null ? 21 : Number(it.iva_pct),
+    destino: it.destino === "operativo" ? ("operativo" as const) : ("cmv" as const),
   }));
   const ajustes = ((ajustesData ?? []) as Array<{ concepto: string; monto: number | string }>).map((a) => ({
     concepto: a.concepto,

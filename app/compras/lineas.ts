@@ -6,8 +6,11 @@ export const LINEAS = 8;
 export const AJUSTES = 3;
 export const ALICUOTAS = [0, 10.5, 21];
 
+export type Destino = "cmv" | "operativo";
+
 export type LineaCompra = {
   insumo_id: string;
+  destino: Destino;        // cmv: va al costo de mercadería. operativo: gasto que no es de ningún producto
   cantidad: number;
   precio_unitario: number; // con IVA
   precio_neto: number;     // sin IVA, como se carga
@@ -49,8 +52,10 @@ export function leerLineas(
     }
     if (!ALICUOTAS.includes(iva)) return { error: `Elegí el IVA de la línea ${i + 1}.` };
 
+    const destino: Destino = String(formData.get(`destino_${i}`)) === "operativo" ? "operativo" : "cmv";
     items.push({
       insumo_id: insumoId,
+      destino,
       cantidad,
       precio_unitario: Math.round(neto * (1 + iva / 100) * 10000) / 10000,
       precio_neto: neto,

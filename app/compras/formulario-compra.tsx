@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Aviso, BTN, CARD, INPUT } from "@/components/ui";
 import { formatARS } from "@/lib/format";
 import { parseDecimal } from "@/lib/numeros";
-import { AJUSTES, LINEAS, leerMontoConSigno, totalesDe, type AjusteCompra, type LineaCompra } from "./lineas";
+import { AJUSTES, LINEAS, leerMontoConSigno, totalesDe, type AjusteCompra, type Destino, type LineaCompra } from "./lineas";
 
 type Opcion = { id: string; nombre: string };
 type Insumo = { id: string; nombre: string; unidad: string };
@@ -15,7 +15,7 @@ export type ValoresCompra = {
   proveedor_id?: string;
   numero_factura?: string | null;
   notas?: string | null;
-  items?: Array<{ insumo_id: string; cantidad: number; neto: number; iva: number }>;
+  items?: Array<{ insumo_id: string; cantidad: number; neto: number; iva: number; destino?: Destino }>;
   ajustes?: Array<{ concepto: string; monto: number }>;
 };
 
@@ -33,17 +33,18 @@ type Props = {
   cancelarHref?: string;
 };
 
-type LineaTexto = { insumo: string; cantidad: string; precio: string; iva: string };
+type LineaTexto = { insumo: string; cantidad: string; precio: string; iva: string; destino: Destino };
 type AjusteTexto = { concepto: string; monto: string };
 
 const enTexto = (n: number) => String(n).replace(".", ",");
 
-function lineaInicial(v: { insumo_id: string; cantidad: number; neto: number; iva: number } | undefined): LineaTexto {
+function lineaInicial(v: { insumo_id: string; cantidad: number; neto: number; iva: number; destino?: Destino } | undefined): LineaTexto {
   return {
     insumo: v?.insumo_id ?? "",
     cantidad: v ? enTexto(v.cantidad) : "",
     precio: v ? enTexto(v.neto) : "",
     iva: v ? String(v.iva) : "21",
+    destino: v?.destino ?? "cmv",
   };
 }
 
@@ -76,7 +77,7 @@ export function FormularioCompra({
     if (!guardado) return;
     try {
       const d = JSON.parse(guardado) as { lineas: LineaTexto[]; ajustes: AjusteTexto[]; factura: string };
-      setLineas(d.lineas);
+      setLineas(d.lineas.map((l) => ({ ...l, destino: l.destino ?? "cmv" })));
       setAjustes(d.ajustes);
       setFactura(d.factura);
     } catch {
@@ -108,6 +109,7 @@ export function FormularioCompra({
       precio_unitario: Math.round(neto * (1 + iva / 100) * 10000) / 10000,
       precio_neto: neto,
       iva_pct: iva,
+      destino: l.destino,
     });
   }
 
@@ -162,15 +164,15 @@ export function FormularioCompra({
         <div className="border-b border-line px-5 py-4">
           <h2 className="text-sm font-semibold">Insumos</h2>
           <p className="mt-0.5 text-xs text-ink-muted">
-            Precio unitario SIN IVA, en la unidad del insumo. El IVA se suma y el costo queda con IVA (monotributo). Dejá vacías las líneas que no uses.
+            Precio unitario SIN IVA, en la unidad del insumo. El IVA se suma y el costo queda con IVA (monotributo). “Va a”: CMV si el insumo es de un producto; Gasto operativo si es de limpieza o insumo general (lavandina, detergente, vinagre). Dejá vacías las líneas que no uses.
           </p>
         </div>
-        <div data-borrador-omitir className="grid min-w-[680px] gap-2 p-5">
-          <div className="grid grid-cols-[2fr_1fr_1fr_1fr] gap-2 text-xs font-medium text-ink-subtle">
-            <span>Insumo</span><span>Cantidad</span><span>Precio sin IVA</span><span>IVA</span>
+        <div data-borrador-omitir className="grid min-w-[820px] gap-2 p-5">
+          <div className="grid grid-cols-[2fr_1fr_1fr_1fr_1.3fr] gap-2 text-xs font-medium text-ink-subtle">
+            <span>Insumo</span><span>Cantidad</span><span>Precio sin IVA</span><span>IVA</span><span>Va a</span>
           </div>
           {lineas.map((l, i) => (
-            <div key={i} className="grid grid-cols-[2fr_1fr_1fr_1fr] gap-2">
+            <div key={i} className="grid grid-cols-[2fr_1fr_1fr_1fr_1.3fr] gap-2">
               <select name={`insumo_${i}`} value={l.insumo} onChange={(e) => cambiarLinea(i, { insumo: e.target.value })} aria-label={`Insumo línea ${i + 1}`} className={INPUT}>
                 <option value="">—</option>
                 {grupos.map(([grupo, lista]) => (
@@ -185,6 +187,10 @@ export function FormularioCompra({
                 <option value="21">21%</option>
                 <option value="10.5">10,5%</option>
                 <option value="0">0% / exento</option>
+              </select>
+              <select name={`destino_${i}`} value={l.destino} onChange={(e) => cambiarLinea(i, { destino: e.target.value as Destino })} aria-label={`Va a línea ${i + 1}`} className={INPUT}>
+                <option value="cmv">CMV (producto)</option>
+                <option value="operativo">Gasto operativo</option>
               </select>
             </div>
           ))}
