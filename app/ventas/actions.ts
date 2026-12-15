@@ -79,6 +79,8 @@ export async function importarVentas(formData: FormData) {
 
   filas.forEach((fila, n) => {
     const linea = n + 2; // +1 por el encabezado, +1 porque la numeración empieza en 1
+    // Fila sin monto = sin venta: se saltea, así la planilla puede traer todas las combinaciones.
+    if (!(fila[iMonto] ?? "").trim()) return;
     const mes = leerMes(fila[iMes] ?? "");
     const marcaId = marcas.get(normalizarNombre(fila[iMarca] ?? ""));
     const canalId = canales.get(normalizarNombre(fila[iCanal] ?? ""));
@@ -95,6 +97,8 @@ export async function importarVentas(formData: FormData) {
 
     items.push({ marca_id: marcaId, canal_id: canalId, periodo: mes, monto });
   });
+
+  if (items.length === 0) volver("No hay filas con monto para importar.");
 
   if (errores.length > 0) {
     volver(`No se guardó nada. ${errores.slice(0, 5).join(" ")}${errores.length > 5 ? ` Y ${errores.length - 5} más.` : ""}`);
