@@ -12,7 +12,8 @@ import {
   lunesDe,
   proyectar,
   sumarDias,
-  vencimientoCompra,
+  enCajaCompra,
+  fechaPagoCompra,
   vencimientosRegalia,
   type ChequeCaja,
   type CobroRecibido,
@@ -117,7 +118,7 @@ export default async function CajaDetallePage({ searchParams }: Props) {
       .or(`pagado_fecha.is.null,pagado_fecha.gte.${desdeGastos}`),
     supabase
       .from("compras")
-      .select("fecha, total, numero_factura, proveedores(nombre, forma_pago, plazo_dias)")
+      .select("fecha, total, numero_factura, fecha_pago_programada, proveedores(nombre, forma_pago, plazo_dias)")
       .in("estado", ["pendiente", "parcial"]),
     supabase
       .from("v_margen_canal_mensual")
@@ -173,6 +174,7 @@ export default async function CajaDetallePage({ searchParams }: Props) {
     fecha: string;
     total: number | string;
     numero_factura: string | null;
+    fecha_pago_programada: string | null;
     proveedores: { nombre: string; forma_pago: string | null; plazo_dias: number | null } | null;
   };
   const comprasFilas = (comprasData ?? []) as unknown as FilaCompra[];
@@ -181,6 +183,7 @@ export default async function CajaDetallePage({ searchParams }: Props) {
     total: Number(c.total),
     forma_pago: c.proveedores?.forma_pago ?? null,
     plazo_dias: c.proveedores?.plazo_dias ?? null,
+    fecha_pago_programada: c.fecha_pago_programada,
   }));
 
   const regalias = agruparRegalias((regaliasData ?? []) as Array<{ periodo: string; empresa: string; regalia: number | string }>);
@@ -330,14 +333,20 @@ export default async function CajaDetallePage({ searchParams }: Props) {
 
   if (concepto === "proveedores") {
     for (const c of comprasFilas) {
-      if (!formaEnCaja(c.proveedores?.forma_pago ?? null)) continue;
-      const venc = vencimientoCompra(c.fecha, c.proveedores?.plazo_dias ?? null);
+      const cc = {
+        fecha: c.fecha,
+        forma_pago: c.proveedores?.forma_pago ?? null,
+        plazo_dias: c.proveedores?.plazo_dias ?? null,
+        fecha_pago_programada: c.fecha_pago_programada,
+      };
+      if (!enCajaCompra(cc)) continue;
+      const venc = fechaPagoCompra(cc);
       if (venc === null) continue;
       const atrasada = venc < hoy;
       if (atrasada ? !primera : lunesDe(venc) !== semana) continue;
       items.push({
         fecha: venc,
-        detalle: `${c.proveedores?.nombre ?? "Proveedor"} · Factura ${c.numero_factura ?? "s/n"} · compra del ${fechaCorta(c.fecha)}`,
+        detalle: `${c.proveedores?.nombre ?? "Proveedor"} · Factura ${c.numero_factura ?? "s/n"} · compra del ${fechaCorta(c.fecha)}${c.fecha_pago_programada ? ` · débito ${fechaCorta(c.fecha_pago_programada)}` : ""}`,
         monto: Number(c.total),
         cuenta: true,
         nota: atrasada ? "Vencida sin pagar" : undefined,

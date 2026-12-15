@@ -31,6 +31,7 @@ export async function crearCompra(formData: FormData) {
   const fecha = String(formData.get("fecha") ?? "");
   const factura = String(formData.get("numero_factura") ?? "").trim().slice(0, 40) || null;
   const notas = String(formData.get("notas") ?? "").trim().slice(0, 500) || null;
+  const fechaPago = FECHA.test(String(formData.get("fecha_pago_programada") ?? "")) ? String(formData.get("fecha_pago_programada")) : null;
 
   if (!marcaId) volver("Elegí una marca.");
   if (!proveedorId) volver("Elegí un proveedor.");
@@ -48,6 +49,7 @@ export async function crearCompra(formData: FormData) {
     p_notas: notas,
     p_items: leidas.items,
     p_ajustes: leidas.ajustes,
+    p_fecha_pago: fechaPago,
   });
 
   if (error || !data) volver("No se pudo guardar la compra.");
@@ -70,6 +72,7 @@ export async function actualizarItemsCompra(formData: FormData) {
   const fecha = String(formData.get("fecha") ?? "");
   const factura = String(formData.get("numero_factura") ?? "").trim().slice(0, 40) || null;
   const notas = String(formData.get("notas") ?? "").trim().slice(0, 500) || null;
+  const fechaPago = FECHA.test(String(formData.get("fecha_pago_programada") ?? "")) ? String(formData.get("fecha_pago_programada")) : null;
   if (!marcaId) volverEdicion("Elegí una marca.");
   if (!proveedorId) volverEdicion("Elegí un proveedor.");
   if (!FECHA.test(fecha)) volverEdicion("Revisá la fecha.");
@@ -80,7 +83,7 @@ export async function actualizarItemsCompra(formData: FormData) {
   const supabase = await createClient();
   const { error: errorDatos } = await supabase
     .from("compras")
-    .update({ marca_id: marcaId, proveedor_id: proveedorId, fecha, numero_factura: factura, notas })
+    .update({ marca_id: marcaId, proveedor_id: proveedorId, fecha, numero_factura: factura, notas, fecha_pago_programada: fechaPago })
     .eq("id", id);
   if (errorDatos) volverEdicion("No se pudieron guardar los datos de la compra.");
 

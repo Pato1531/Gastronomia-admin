@@ -88,7 +88,7 @@ export default async function CajaPage({ searchParams }: Props) {
     // Sin filtro de fecha: las compras vencidas también salen en la primera semana.
     supabase
       .from("compras")
-      .select("fecha, total, proveedores(forma_pago, plazo_dias)")
+      .select("fecha, total, fecha_pago_programada, proveedores(forma_pago, plazo_dias)")
       .in("estado", ["pendiente", "parcial"]),
     supabase
       .from("v_margen_canal_mensual")
@@ -116,10 +116,12 @@ export default async function CajaPage({ searchParams }: Props) {
     (comprasData ?? []) as unknown as Array<{
       fecha: string;
       total: number | string;
+      fecha_pago_programada: string | null;
       proveedores: { forma_pago: string | null; plazo_dias: number | null } | null;
     }>
   ).map((c) => ({
     fecha: c.fecha,
+    fecha_pago_programada: c.fecha_pago_programada,
     total: Number(c.total),
     forma_pago: c.proveedores?.forma_pago ?? null,
     plazo_dias: c.proveedores?.plazo_dias ?? null,

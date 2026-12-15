@@ -15,6 +15,7 @@ export type ValoresCompra = {
   proveedor_id?: string;
   numero_factura?: string | null;
   notas?: string | null;
+  fecha_pago_programada?: string | null;
   items?: Array<{ insumo_id: string; cantidad: number; neto: number; iva: number; destino?: Destino }>;
   ajustes?: Array<{ concepto: string; monto: number }>;
 };
@@ -154,7 +155,12 @@ export function FormularioCompra({
           <span className="text-xs font-medium text-ink-muted">Número de factura (opcional)</span>
           <input name="numero_factura" maxLength={40} defaultValue={valores?.numero_factura ?? ""} className={`${INPUT} mt-1.5 w-full`} />
         </label>
-        <label className="block sm:col-span-2">
+        <label className="block">
+          <span className="text-xs font-medium text-ink-muted">Fecha de débito o pago (opcional)</span>
+          <input name="fecha_pago_programada" type="date" defaultValue={valores?.fecha_pago_programada ?? ""} className={`${INPUT} mt-1.5 w-full`} />
+          <span className="mt-1 block text-xs text-ink-subtle">Si pagás con tarjeta o débito, el día que te lo cobran. Caja lo usa en lugar del plazo del proveedor.</span>
+        </label>
+        <label className="block">
           <span className="text-xs font-medium text-ink-muted">Notas (opcional)</span>
           <input name="notas" maxLength={500} defaultValue={valores?.notas ?? ""} className={`${INPUT} mt-1.5 w-full`} />
         </label>

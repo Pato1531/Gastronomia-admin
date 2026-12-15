@@ -29,7 +29,7 @@ export default async function EditarCompraPage({ params, searchParams }: Props) 
   const supabase = await createClient();
   const [{ data: compraData }, { data: itemsData }, { data: ajustesData }, { data: marcas }, { data: proveedores }, { data: insumos }] =
     await Promise.all([
-      supabase.from("compras").select("id, marca_id, proveedor_id, fecha, numero_factura, notas").eq("id", id).maybeSingle(),
+      supabase.from("compras").select("id, marca_id, proveedor_id, fecha, numero_factura, notas, fecha_pago_programada").eq("id", id).maybeSingle(),
       supabase.from("compra_items").select("insumo_id, cantidad, precio_unitario, precio_neto, iva_pct, destino").eq("compra_id", id),
       supabase.from("compra_ajustes").select("concepto, monto").eq("compra_id", id).order("created_at"),
       supabase.from("marcas").select("id, nombre").eq("activa", true).order("nombre"),
@@ -38,7 +38,7 @@ export default async function EditarCompraPage({ params, searchParams }: Props) 
     ]);
 
   if (!compraData) notFound();
-  const compra = compraData as { id: string; marca_id: string; proveedor_id: string; fecha: string; numero_factura: string | null; notas: string | null };
+  const compra = compraData as { id: string; marca_id: string; proveedor_id: string; fecha: string; numero_factura: string | null; notas: string | null; fecha_pago_programada: string | null };
 
   // Ítems anteriores al IVA por ítem: se cargaron sin IVA, así que el neto es el precio guardado.
   const items = ((itemsData ?? []) as Item[]).map((it) => ({
@@ -58,6 +58,7 @@ export default async function EditarCompraPage({ params, searchParams }: Props) 
     proveedor_id: compra.proveedor_id,
     numero_factura: compra.numero_factura,
     notas: compra.notas,
+    fecha_pago_programada: compra.fecha_pago_programada,
     items,
     ajustes,
   };

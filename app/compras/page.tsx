@@ -29,6 +29,7 @@ type Compra = {
   estado?: string;
   marcas: { nombre: string } | null;
   proveedores: { nombre: string; forma_pago?: string | null; plazo_dias?: number | string | null } | null;
+  fecha_pago_programada?: string | null;
 };
 
 function hoyBA(): string {
@@ -61,7 +62,7 @@ export default async function ComprasPage({ searchParams }: Props) {
 
   // El empleado ve la lista sin montos ni estado de pago.
   const columnas = gestion
-    ? "id, fecha, numero_factura, total, estado, marcas(nombre), proveedores(nombre, forma_pago, plazo_dias)"
+    ? "id, fecha, numero_factura, total, estado, fecha_pago_programada, marcas(nombre), proveedores(nombre, forma_pago, plazo_dias)"
     : "id, fecha, numero_factura, marcas(nombre), proveedores(nombre)";
 
   const supabase = await createClient();
@@ -83,7 +84,7 @@ export default async function ComprasPage({ searchParams }: Props) {
   const lista = vencidas
     ? todas.filter((c) =>
         esVencidaCompra(
-          { fecha: c.fecha, forma_pago: c.proveedores?.forma_pago ?? null, plazo_dias: c.proveedores?.plazo_dias ?? null },
+          { fecha: c.fecha, forma_pago: c.proveedores?.forma_pago ?? null, plazo_dias: c.proveedores?.plazo_dias ?? null, fecha_pago_programada: c.fecha_pago_programada ?? null },
           hoy,
         ),
       )

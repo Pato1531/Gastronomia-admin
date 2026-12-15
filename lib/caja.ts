@@ -29,6 +29,7 @@ export type CompraCaja = {
   total: number;
   forma_pago: string | null;
   plazo_dias: number | null;
+  fecha_pago_programada?: string | null; // tarjeta o débito: tiene prioridad sobre el plazo
 };
 
 export type FilaSemana = {
@@ -82,6 +83,16 @@ export function vencimientoCompra(fecha: string, plazo: number | string | null):
   return sumarDias(fecha, Number(plazo));
 }
 
+/** Día en que sale la plata de una compra: la fecha de débito si se cargó, o si no el vencimiento por plazo. */
+export function fechaPagoCompra(c: { fecha: string; plazo_dias: number | string | null; fecha_pago_programada?: string | null }): string | null {
+  return c.fecha_pago_programada ?? vencimientoCompra(c.fecha, c.plazo_dias);
+}
+
+/** Una compra entra en la caja si tiene fecha de débito, o si su proveedor paga de una forma que cuenta en caja. */
+export function enCajaCompra(c: { forma_pago: string | null; fecha_pago_programada?: string | null }): boolean {
+  return !!c.fecha_pago_programada || formaEnCaja(c.forma_pago);
+}
+
 /** La fecha cae en la semana y no es anterior a hoy. */
 export function enSemanaCaja(f: string, hoy: string, semana: string): boolean {
   const fin = sumarDias(semana, 6);
@@ -123,12 +134,12 @@ export function lunesDe(iso: string): string {
 
 /** Compra pendiente que cuenta como vencida en caja: tiene plazo y su vencimiento ya pasó. */
 export function esVencidaCompra(
-  c: { fecha: string; forma_pago: string | null; plazo_dias: number | string | null },
+  c: { fecha: string; forma_pago: string | null; plazo_dias: number | string | null; fecha_pago_programada?: string | null },
   hoy: string,
 ): boolean {
-  if (!c.forma_pago || !FORMAS_DE_CAJA.includes(c.forma_pago)) return false;
-  if (c.plazo_dias === null || c.plazo_dias === undefined) return false;
-  return sumarDias(c.fecha, Number(c.plazo_dias)) < hoy;
+  if (!enCajaCompra(c)) return false;
+  const pago = fechaPagoCompra(c);
+  return pago !== null && pago < hoy;
 }
 
 export function sumarDias(iso: string, dias: number): string {
@@ -216,8 +227,8 @@ export function proyectar(args: {
   let atrasadas = 0;
   let sinPlazo = 0;
   for (const c of compras) {
-    if (!formaEnCaja(c.forma_pago)) continue;
-    const vencimiento = vencimientoCompra(c.fecha, c.plazo_dias);
+    if (!enCajaCompra(c)) continue;
+    const vencimiento = fechaPagoCompra(c);
     if (vencimiento === null) {
       sinPlazo++;
       continue;
