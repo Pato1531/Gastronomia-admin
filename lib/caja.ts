@@ -281,6 +281,24 @@ export function proyectar(args: {
     if (!g.pagado_fecha && g.fecha < hoy) gastosAtrasados += Number(g.monto);
   }
 
+  // Cheques con fecha anterior a hoy y sin marcar como cobrados o pagados: salen en la primera semana.
+  let chequesAtrasadosCobro = 0;
+  let chequesAtrasadosPago = 0;
+  for (const c of cheques) {
+    if (c.realizado_fecha || c.fecha_pago >= hoy) continue;
+    if (c.tipo === "cobro") chequesAtrasadosCobro += Number(c.monto);
+    else chequesAtrasadosPago += Number(c.monto);
+  }
+  // Cobros de semanas anteriores sin marcar como recibidos: se asumen pendientes y entran en la primera semana.
+  let cobrosAtrasados = 0;
+  for (const [semanaCobro, plataformas] of cobrosPorSemana) {
+    if (semanaCobro >= inicioActual) continue;
+    const recibidasSemana = recibidosPorSemana.get(semanaCobro) ?? new Set<string>();
+    for (const [plataforma, monto] of plataformas) {
+      if (!recibidasSemana.has(plataforma)) cobrosAtrasados += monto;
+    }
+  }
+
   let saldo = saldoDeHoy(saldos) + cobradoDesdeSaldo - pagadoDesdeSaldo;
   const saldoInicial = saldo;
   const filas: FilaSemana[] = [];
@@ -295,18 +313,18 @@ export function proyectar(args: {
     const porPlataforma = cobrosPorSemana.get(semana);
     const recibidasSemana = recibidosPorSemana.get(semana) ?? new Set<string>();
     const cargado = porPlataforma !== undefined;
-    const cobrosSemana = cargado
+    const cobrosSemana = (cargado
       ? [...porPlataforma.entries()]
           .filter(([plataforma]) => !recibidasSemana.has(plataforma))
           .reduce((s, [, m]) => s + m, 0)
-      : recibidasSemana.size > 0 ? 0 : promedioCobros;
+      : recibidasSemana.size > 0 ? 0 : promedioCobros) + (i === 0 ? cobrosAtrasados : 0);
 
     const chequesCobro = cheques
       .filter((c) => c.tipo === "cobro" && !c.realizado_fecha && enSemana(c.fecha_pago))
-      .reduce((s, c) => s + Number(c.monto), 0);
+      .reduce((s, c) => s + Number(c.monto), 0) + (i === 0 ? chequesAtrasadosCobro : 0);
     const chequesPago = cheques
       .filter((c) => c.tipo === "pago" && !c.realizado_fecha && enSemana(c.fecha_pago))
-      .reduce((s, c) => s + Number(c.monto), 0);
+      .reduce((s, c) => s + Number(c.monto), 0) + (i === 0 ? chequesAtrasadosPago : 0);
     const gastosSemana =
       gastos
         .filter((g) => !g.pagado_fecha && enSemana(g.fecha))

@@ -110,7 +110,8 @@ export default async function CajaDetallePage({ searchParams }: Props) {
       .select("id, fecha_pago, banco, numero, monto, tipo, realizado_fecha, realizado_at, proveedores(nombre)")
       .lte("fecha_pago", hasta)
       .not("estado", "in", "(rechazado,anulado,cobrado)")
-      .or(`and(fecha_pago.gte.${hoy},realizado_fecha.is.null),realizado_fecha.gte.${desdeGastos}`),
+      // Cheques vencidos sin marcar: se traen hasta 60 días atrás para que salgan en la primera semana.
+      .or(`and(fecha_pago.gte.${desdeGastos},realizado_fecha.is.null),realizado_fecha.gte.${desdeGastos}`),
     supabase
       .from("gastos")
       .select("fecha, concepto, monto, pagado_fecha, pagado_at")
@@ -292,13 +293,30 @@ export default async function CajaDetallePage({ searchParams }: Props) {
         href: "/cobros?tipo=cobro",
       });
     }
+    // Cobros de semanas anteriores sin marcar como recibidos: entran en la primera semana.
+    if (semana === lunesDe(hoy)) {
+      for (const c of cobrosFilas.filter((f) => f.semana_inicio < semana)) {
+        const codigo = c.canales?.codigo ?? "";
+        const yaRecibida = recibidos.some((r) => r.semana === c.semana_inicio && r.plataforma === codigo);
+        if (yaRecibida) continue;
+        items.push({
+          fecha: null,
+          detalle: `${c.canales?.nombre ?? codigo} · ${SEGMENTO[c.segmento]} · semana del ${fechaCorta(c.semana_inicio)}`,
+          monto: Number(c.monto),
+          cuenta: true,
+          nota: "Semana anterior sin marcar como recibida",
+          href: "/cobros?tipo=cobro",
+        });
+      }
+    }
     total = fila.cobros;
   }
 
   if (concepto === "cheques_cobro" || concepto === "cheques_pago") {
     const tipo = concepto === "cheques_cobro" ? "cobro" : "pago";
     for (const c of chequesFilas) {
-      if (c.tipo !== tipo || !enSemanaCaja(c.fecha_pago, hoy, semana)) continue;
+      const atrasado = !c.realizado_fecha && c.fecha_pago < hoy;
+      if (c.tipo !== tipo || !(enSemanaCaja(c.fecha_pago, hoy, semana) || (atrasado && semana === lunesDe(hoy)))) continue;
       const realizado = c.realizado_fecha;
       const verbo = tipo === "cobro" ? "Cobrado" : "Pagado";
       items.push({
@@ -306,7 +324,11 @@ export default async function CajaDetallePage({ searchParams }: Props) {
         detalle: [c.banco, c.numero ? `N° ${c.numero}` : null, c.proveedores?.nombre ?? null].filter(Boolean).join(" · "),
         monto: Number(c.monto),
         cuenta: !realizado,
-        nota: realizado ? `${verbo} el ${fechaCorta(realizado)}. No cuenta en la proyección.` : undefined,
+        nota: realizado
+          ? `${verbo} el ${fechaCorta(realizado)}. No cuenta en la proyección.`
+          : atrasado
+            ? "Vencido sin marcar: sale en la primera semana."
+            : undefined,
         href: "/cheques",
         accion: { id: c.id, marcar: !realizado, tipo },
       });

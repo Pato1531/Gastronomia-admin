@@ -79,7 +79,8 @@ export default async function CajaPage({ searchParams }: Props) {
       .select("fecha_pago, monto, tipo, realizado_fecha, realizado_at")
       .lte("fecha_pago", hasta)
       .not("estado", "in", "(rechazado,anulado,cobrado)")
-      .or(`and(fecha_pago.gte.${hoy},realizado_fecha.is.null),realizado_fecha.gte.${desdeGastos}`),
+      // Cheques vencidos sin marcar: se traen hasta 60 días atrás para que salgan en la primera semana.
+      .or(`and(fecha_pago.gte.${desdeGastos},realizado_fecha.is.null),realizado_fecha.gte.${desdeGastos}`),
     supabase
       .from("gastos")
       .select("fecha, monto, pagado_fecha, pagado_at")
