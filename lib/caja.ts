@@ -339,7 +339,8 @@ export function proyectar(args: {
         .reduce((s, g) => s + Number(g.monto), 0) + (i === 0 ? gastosAtrasados : 0);
     // Lo real (compras pendientes que vencen esta semana, más atrasadas en la primera) reemplaza al estimado: no se suman.
     const proveedoresReales = (proveedoresPorSemana.get(semana) ?? 0) + (i === 0 ? atrasadas : 0);
-    const proveedoresEstimados = Math.max(0, promedioProveedores - proveedoresReales);
+    // La semana en curso no se estima: sus compras ya están cargadas, así que el estimado solo distorsiona.
+    const proveedoresEstimados = i === 0 ? 0 : Math.max(0, promedioProveedores - proveedoresReales);
     const proveedoresSemana = proveedoresReales + proveedoresEstimados;
     const regaliasSemana = venc.vencimientos
       .filter((v) => enSemana(v.fecha))

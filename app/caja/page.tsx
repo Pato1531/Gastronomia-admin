@@ -273,7 +273,7 @@ export default async function CajaPage({ searchParams }: Props) {
           <li>Cheques: entran o salen en la semana de su fecha de pago. Rechazados, anulados y cobrados no cuentan.</li>
           <li>Gastos: solo los que cargues con fecha futura. Los fijos mensuales hay que cargarlos por adelantado.</li>
           <li>Proveedores: compras pendientes en cuenta corriente, contado o transferencia, en la semana de su vencimiento (fecha + plazo). Las de ECHEQ no se cuentan: ya están en cheques.</li>
-          <li>Proveedores estimados: si una semana no tiene compras cargadas, se estima con el promedio semanal de los últimos 30 días (sin ECHEQ). Cuando cargás compras que vencen esa semana, reemplazan al estimado; no se suman encima.</li>
+          <li>Proveedores estimados: si una semana no tiene compras cargadas, se estima con el promedio semanal de los últimos 30 días (sin ECHEQ). Cuando cargás compras que vencen esa semana, reemplazan al estimado; no se suman encima. La semana en curso no se estima.</li>
           <li>Compras con estado "parcial" se toman por el total, porque no hay monto pagado registrado.</li>
           <li>Regalías: se pagan a un externo el mes siguiente a la venta. Panino (con Nino) el día 10 y Boom el día 20, con IVA incluido.</li>
           <li>Comisiones de plataformas: ya están descontadas en Cobros, no se restan de nuevo.</li>
