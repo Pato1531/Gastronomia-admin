@@ -36,6 +36,7 @@ export type FilaSemana = {
   semana: string;
   cobros: number;
   cobrosEstimados: boolean;
+  proveedoresEstimados: number; // parte de proveedores que es estimado (no hay compra real que la cubra)
   chequesCobro: number;
   chequesPago: number;
   gastos: number;
@@ -215,8 +216,15 @@ export function proyectar(args: {
   recibidos?: CobroRecibido[];
   /** Compras ya pagadas. pagado_fecha = día en que salió la plata. */
   comprasPagadas?: Array<{ pagado_fecha: string | null; pagado_at?: string | null; total: number | string }>;
+  /** Compras de los últimos 30 días, para estimar proveedores. */
+  recientes?: Array<{ total: number; forma_pago: string | null }>;
 }): Proyeccion {
   const { hoy, semanas, saldos, cobros, cheques, gastos, compras } = args;
+  // Promedio semanal de compras de los últimos 30 días, sin ECHEQ (esas ya están en cheques).
+  const totalRecientes = (args.recientes ?? [])
+    .filter((c) => formaEnCaja(c.forma_pago))
+    .reduce((s, c) => s + c.total, 0);
+  const promedioProveedores = (totalRecientes * 7) / 30;
   const comprasPagadas = args.comprasPagadas ?? [];
   const regalias = args.regalias ?? [];
   const inicioActual = lunesDe(hoy);
@@ -329,7 +337,10 @@ export function proyectar(args: {
       gastos
         .filter((g) => !g.pagado_fecha && enSemana(g.fecha))
         .reduce((s, g) => s + Number(g.monto), 0) + (i === 0 ? gastosAtrasados : 0);
-    const proveedoresSemana = (proveedoresPorSemana.get(semana) ?? 0) + (i === 0 ? atrasadas : 0);
+    // Lo real (compras pendientes que vencen esta semana, más atrasadas en la primera) reemplaza al estimado: no se suman.
+    const proveedoresReales = (proveedoresPorSemana.get(semana) ?? 0) + (i === 0 ? atrasadas : 0);
+    const proveedoresEstimados = Math.max(0, promedioProveedores - proveedoresReales);
+    const proveedoresSemana = proveedoresReales + proveedoresEstimados;
     const regaliasSemana = venc.vencimientos
       .filter((v) => enSemana(v.fecha))
       .reduce((s, v) => s + v.monto, 0);
@@ -348,6 +359,7 @@ export function proyectar(args: {
       chequesPago,
       gastos: gastosSemana,
       proveedores: proveedoresSemana,
+      proveedoresEstimados,
       regalias: regaliasSemana,
       saldoInicial: saldoInicialSemana,
       saldoFinal: saldo,

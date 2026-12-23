@@ -140,7 +140,16 @@ export default async function CajaPage({ searchParams }: Props) {
   const comprasPagadas = ((comprasPagadasData ?? []) as unknown as Array<{ total: number | string; pagado_fecha: string; pagado_at: string }>)
     .map((c) => ({ pagado_fecha: c.pagado_fecha, pagado_at: c.pagado_at, total: Number(c.total) }));
 
-  const proy = proyectar({ hoy, semanas: SEMANAS, saldos, cobros, cheques, gastos, compras, regalias, recibidos, comprasPagadas });
+  // Compras de los últimos 30 días: base del estimado de proveedores.
+  const { data: recientesData } = await supabase
+    .from("compras")
+    .select("total, proveedores(forma_pago)")
+    .gte("fecha", sumarDias(hoy, -30))
+    .lt("fecha", hoy);
+  const recientes = ((recientesData ?? []) as unknown as Array<{ total: number | string; proveedores: { forma_pago: string | null } | null }>).map(
+    (c) => ({ total: Number(c.total), forma_pago: c.proveedores?.forma_pago ?? null }),
+  );
+  const proy = proyectar({ hoy, semanas: SEMANAS, saldos, cobros, cheques, gastos, compras, regalias, recibidos, comprasPagadas, recientes });
   const sinSaldos = saldos.length === 0;
 
   return (
@@ -244,7 +253,7 @@ export default async function CajaPage({ searchParams }: Props) {
                 <td className="py-3 text-right tabular-nums"><Link href={enlace(f.semana, "cheques_cobro")} className="hover:underline">{formatARS(f.chequesCobro)}</Link></td>
                 <td className="py-3 text-right tabular-nums"><Link href={enlace(f.semana, "cheques_pago")} className="hover:underline">{formatARS(f.chequesPago)}</Link></td>
                 <td className="py-3 text-right tabular-nums"><Link href={enlace(f.semana, "gastos")} className="hover:underline">{formatARS(f.gastos)}</Link></td>
-                <td className="py-3 text-right tabular-nums"><Link href={enlace(f.semana, "proveedores")} className="hover:underline">{formatARS(f.proveedores)}</Link></td>
+                <td className="py-3 text-right tabular-nums"><Link href={enlace(f.semana, "proveedores")} className="hover:underline">{formatARS(f.proveedores)}</Link>{f.proveedoresEstimados > 0 && <span className="ml-2 text-xs text-ink-subtle">estimado</span>}</td>
                 <td className="py-3 text-right tabular-nums"><Link href={enlace(f.semana, "regalias")} className="hover:underline">{formatARS(f.regalias)}</Link></td>
                 <td className={`px-5 py-3 text-right font-semibold tabular-nums ${f.saldoFinal < 0 ? "text-negative" : ""}`}>
                   <Link href={enlace(f.semana, "resumen")} className="hover:underline">{formatARS(f.saldoFinal)}</Link>
@@ -264,6 +273,7 @@ export default async function CajaPage({ searchParams }: Props) {
           <li>Cheques: entran o salen en la semana de su fecha de pago. Rechazados, anulados y cobrados no cuentan.</li>
           <li>Gastos: solo los que cargues con fecha futura. Los fijos mensuales hay que cargarlos por adelantado.</li>
           <li>Proveedores: compras pendientes en cuenta corriente, contado o transferencia, en la semana de su vencimiento (fecha + plazo). Las de ECHEQ no se cuentan: ya están en cheques.</li>
+          <li>Proveedores estimados: si una semana no tiene compras cargadas, se estima con el promedio semanal de los últimos 30 días (sin ECHEQ). Cuando cargás compras que vencen esa semana, reemplazan al estimado; no se suman encima.</li>
           <li>Compras con estado "parcial" se toman por el total, porque no hay monto pagado registrado.</li>
           <li>Regalías: se pagan a un externo el mes siguiente a la venta. Panino (con Nino) el día 10 y Boom el día 20, con IVA incluido.</li>
           <li>Comisiones de plataformas: ya están descontadas en Cobros, no se restan de nuevo.</li>

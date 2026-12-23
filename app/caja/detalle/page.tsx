@@ -207,7 +207,16 @@ export default async function CajaDetallePage({ searchParams }: Props) {
   const comprasPagadas = ((comprasPagadasData ?? []) as unknown as Array<{ total: number | string; pagado_fecha: string; pagado_at: string }>)
     .map((c) => ({ pagado_fecha: c.pagado_fecha, pagado_at: c.pagado_at, total: Number(c.total) }));
 
-  const proy = proyectar({ hoy, semanas: SEMANAS_CAJA, saldos, cobros, cheques, gastos, compras, regalias, recibidos, comprasPagadas });
+  // Compras de los últimos 30 días: base del estimado de proveedores.
+  const { data: recientesData } = await supabase
+    .from("compras")
+    .select("total, proveedores(forma_pago)")
+    .gte("fecha", sumarDias(hoy, -30))
+    .lt("fecha", hoy);
+  const recientes = ((recientesData ?? []) as unknown as Array<{ total: number | string; proveedores: { forma_pago: string | null } | null }>).map(
+    (c) => ({ total: Number(c.total), forma_pago: c.proveedores?.forma_pago ?? null }),
+  );
+  const proy = proyectar({ hoy, semanas: SEMANAS_CAJA, saldos, cobros, cheques, gastos, compras, regalias, recibidos, comprasPagadas, recientes });
   const fila = proy.filas.find((f) => f.semana === semana);
 
   const cabecera = (
@@ -373,6 +382,16 @@ export default async function CajaDetallePage({ searchParams }: Props) {
         cuenta: true,
         nota: atrasada ? "Vencida sin pagar" : undefined,
         href: atrasada ? "/compras?vencidas=1" : "/compras",
+      });
+    }
+    if (fila.proveedoresEstimados > 0) {
+      items.push({
+        fecha: null,
+        detalle: "Estimado: promedio semanal de compras de los últimos 30 días, menos lo ya cargado para esta semana",
+        monto: fila.proveedoresEstimados,
+        cuenta: true,
+        nota: "Se reemplaza por las compras reales cuando las cargues",
+        href: "/compras",
       });
     }
     total = fila.proveedores;
