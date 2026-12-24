@@ -168,6 +168,7 @@ export default async function ComprasPage({ searchParams }: Props) {
           <button type="submit" className={BTN_GHOST}>Filtrar</button>
         </form>
         <Link href="/compras/nueva" className={BTN}>Nueva compra</Link>
+        <Link href="/compras/resumen" className={BTN_GHOST}>Resumen</Link>
         <Link href="/compras/por-insumo" className={BTN_GHOST}>Gasto por insumo</Link>
       </div>
 
